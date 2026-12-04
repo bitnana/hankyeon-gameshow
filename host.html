@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>한켠 TMI 게임쇼 · TV 화면</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Gowun+Batang:wght@400;700&family=Jua&family=Noto+Sans+KR:wght@400;500;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/common.css">
+  <link rel="stylesheet" href="css/host.css">
+</head>
+<body class="tv" data-phase="lobby">
+  <header id="topbar">
+    <div class="brand"><span class="brand-mark">한켠</span> TMI 게임쇼</div>
+    <ol id="stepper"></ol>
+    <div id="timer" hidden><span id="timerNum">15</span></div>
+  </header>
+  <div id="timerbar"><i></i></div>
+
+  <div id="layout">
+    <main id="main">
+      <!-- 로비 -->
+      <section id="lobbyView">
+        <div class="lobby-left">
+          <p class="lobby-tag">휴대폰 카메라로 QR을 찍어 들어오세요</p>
+          <div id="qr" class="qr"></div>
+          <div class="code-row"><span class="code-label">방 코드</span><span id="code" class="code">----</span></div>
+          <div id="joinUrl" class="join-url"></div>
+          <div id="localWarn" class="local-warn" hidden></div>
+        </div>
+        <div class="lobby-right">
+          <h2 class="lobby-h">참가자 <span id="playerCount">0/8</span></h2>
+          <div id="lobbyPlayers" class="lobby-players"></div>
+          <p class="lobby-note">입장하면 휴대폰에서 <b>TMI 질문 5개</b>와 <b>나에 대한 문장 3개</b>(진실 2 + 거짓 1)를 적어요.</p>
+          <div id="settings" class="settings"></div>
+          <div class="lobby-actions">
+            <button id="startBtn" class="btn btn-primary btn-xl" data-act="start" disabled>게임쇼 시작 ▶</button>
+            <button class="btn btn-ghost" data-act="newroom">새 방 만들기</button>
+            <button class="btn btn-ghost" data-act="fullscreen">전체 화면</button>
+          </div>
+          <p id="startNote" class="start-note"></p>
+        </div>
+      </section>
+
+      <!-- 단계 안내·투표·공개·시상 (매번 새로 그림) -->
+      <section id="dynView" hidden></section>
+
+      <!-- 캐치마인드 -->
+      <section id="drawView" hidden>
+        <div class="dv-canvas">
+          <canvas id="board"></canvas>
+          <div id="dvOverlay" class="dv-overlay" hidden></div>
+          <div id="dvBanner" class="dv-banner" hidden></div>
+        </div>
+        <div class="dv-side">
+          <div class="dv-head">
+            <span id="dvTurn" class="q-no"></span>
+            <span id="dvDrawer" class="dv-drawer"></span>
+          </div>
+          <div class="dv-hint-box">
+            <div id="dvHintLabel" class="dv-hint-label">제시어</div>
+            <div id="dvHint" class="dv-hint"></div>
+          </div>
+          <div id="dvFeed" class="dv-feed"></div>
+        </div>
+      </section>
+    </main>
+
+    <aside id="side">
+      <h3 class="side-h">점수판</h3>
+      <ol id="scoreboard"></ol>
+      <div class="side-join">
+        <div id="miniQr" class="mini-qr"></div>
+        <div class="side-join-text">중간 참가·재접속<br><b id="miniCode"></b></div>
+      </div>
+      <div id="controls">
+        <button class="btn btn-primary btn-next" data-act="next"><span id="nextLabel">다음 ▶</span><small>스페이스바</small></button>
+        <div class="ctrl-row">
+          <button class="btn btn-ghost btn-sm" data-act="skip">단계 건너뛰기</button>
+          <button class="btn btn-ghost btn-sm" data-act="sound" id="soundBtn">🔊</button>
+          <button class="btn btn-ghost btn-sm" data-act="fullscreen">⛶</button>
+        </div>
+      </div>
+    </aside>
+  </div>
+
+  <div id="workCounter" hidden></div>
+  <div id="netBadge" hidden></div>
+  <div id="blocker" hidden></div>
+
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js" integrity="sha384-nlUQ8ZqCbvStErob+biJNzSgltf6urV3VGqhfIfzhmg9RXmpeRm76ELw0pYnKlTR" crossorigin="anonymous"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js" integrity="sha384-mZT2gIty7ZDdOGkxfP6joZcYdMW1Jvj9dRlfpTmaJAKKXTqzygtB22k7FLe+KZC1" crossorigin="anonymous"></script>
+  <script src="config.js"></script>
+  <script src="words.js"></script>
+  <script src="questions.js"></script>
+  <script type="module" src="js/host.js"></script>
+</body>
+</html>

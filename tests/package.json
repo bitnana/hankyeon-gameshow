@@ -1,0 +1,12 @@
+{
+  "name": "hankyeon-tmi-show-tests",
+  "private": true,
+  "type": "module",
+  "description": "한켠 TMI 게임쇼 자동 테스트(방장 1 + 참가자 4, 실제 PeerJS 연결). 설치된 Google Chrome을 사용합니다.",
+  "scripts": {
+    "test": "node e2e.mjs"
+  },
+  "devDependencies": {
+    "playwright-core": "1.49.1"
+  }
+}

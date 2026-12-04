@@ -1,0 +1,75 @@
+/* 한켠 브랜드 공통 스타일 */
+:root {
+  --walnut: #584536;
+  --walnut-dark: #3b2d22;
+  --walnut-soft: #8a7565;
+  --ivory: #f6efe4;
+  --ivory-2: #ede3d3;
+  --ivory-3: #e0d2bd;
+  --paper: #fffdf8;
+  --terra: #c9673f;
+  --terra-dark: #a94f2b;
+  --terra-soft: #f3d9cb;
+  --green: #4f8a5b;
+  --green-soft: #dcebd9;
+  --font-title: 'Jua', 'Noto Sans KR', sans-serif;
+  --font-body: 'Noto Sans KR', system-ui, -apple-system, sans-serif;
+  --font-serif: 'Gowun Batang', 'Noto Serif KR', serif;
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; }
+body {
+  background: var(--ivory);
+  color: var(--walnut-dark);
+  font-family: var(--font-body);
+  -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
+}
+h1, h2, h3 { font-family: var(--font-title); font-weight: 400; margin: 0; }
+p { margin: 0; }
+button { font: inherit; color: inherit; cursor: pointer; }
+[hidden] { display: none !important; }
+
+.btn {
+  border: 0;
+  border-radius: 999px;
+  padding: 0.7em 1.4em;
+  font-family: var(--font-title);
+  font-size: 1em;
+  line-height: 1.2;
+  background: var(--ivory-2);
+  color: var(--walnut-dark);
+  transition: transform 0.08s ease, background 0.15s ease, opacity 0.15s ease;
+}
+.btn:active { transform: scale(0.97); }
+.btn:disabled { opacity: 0.4; cursor: not-allowed; }
+.btn-primary { background: var(--terra); color: #fff; box-shadow: 0 0.2em 0 var(--terra-dark); }
+.btn-primary:active { box-shadow: 0 0.05em 0 var(--terra-dark); transform: translateY(0.15em); }
+.btn-ghost { background: transparent; box-shadow: inset 0 0 0 2px var(--ivory-3); color: var(--walnut); }
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.25em 0.8em;
+  border-radius: 999px;
+  background: var(--ivory-2);
+  color: var(--walnut-dark);
+  font-weight: 500;
+  white-space: nowrap;
+}
+.chip.ok { background: var(--green); color: #fff; }
+.chip.on { background: var(--green-soft); color: #2f5b39; }
+.chip.dim { opacity: 0.45; }
+
+@keyframes pop-in {
+  from { transform: scale(0.92); opacity: 0; }
+  to { transform: scale(1); opacity: 1; }
+}
+@keyframes rise-in {
+  from { transform: translateY(0.8em); opacity: 0; }
+  to { transform: translateY(0); opacity: 1; }
+}
+@keyframes pulse {
+  50% { transform: scale(1.08); }
+}
