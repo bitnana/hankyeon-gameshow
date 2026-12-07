@@ -1,13 +1,16 @@
-// 한켠 TMI 게임쇼 · 참가자(휴대폰) 화면
+// 한켠 게임쇼 · 참가자(휴대폰) 화면
 // 방장(TV)이 보내 주는 상태(state)에 맞춰 화면을 그리고, 누른 것을 방장에게 보낸다.
-import { $, $$, esc, parseLines, cleanText, shuffle, peerId, newPeer, keepAwake } from './common.js';
+import { $, $$, esc, parseLines, cleanText, shuffle, peerId, newPeer, keepAwake, letItSnow } from './common.js';
 import { Board, COLORS, COLOR_NAMES, ERASER, SIZE } from './board.js';
 
 const TMI_POOL = parseLines(window.HANKYEON_TMI);
 const ME_KEY = 'hankyeon-me-v1';
 const DRAFT_KEY = 'hankyeon-draft-v1';
 const TMI_COUNT = 5;
-const room = (new URLSearchParams(location.search).get('room') || '').replace(/\D/g, '').slice(0, 4);
+const params = new URLSearchParams(location.search);
+const room = (params.get('room') || '').replace(/\D/g, '').slice(0, 4);
+// 방에 들어가기 전에는 주소의 t 값으로 꾸밈을 정한다(t=f 전체 게임쇼). 들어간 뒤에는 방장이 알려 준 모드를 따른다.
+const urlXmas = params.get('t') !== 'f';
 const app = $('#app');
 
 // ───────────────────────── 내 정보·임시 저장 ─────────────────────────
@@ -55,6 +58,15 @@ let editing = false;
 let pad = null;
 let pendingStrokes = null;
 const local = { item: '', acted: false, log: [], clearArmed: 0 };
+// 입장할 때 고르는 밸런스 답
+let balLocal = {}; // 질문 → 'a'|'b' (누르자마자 화면에 반영하고, 방장에게도 보낸다)
+let balPending = {}; // 방장 확인을 기다리는 답
+let balIdx = null; // 지금 보여 주는 질문 번호(null이면 아직 안 고른 첫 질문)
+let balSig = '';
+let balEditing = false;
+let balWasDone = false; // 한 번 다 골랐는데 다시 고를 게 생겼다면 방장이 질문을 바꾼 것
+const balKey = (q) => q.a + '|' + q.b;
+const isXmas = () => (S ? S.mode === 'xmas' : urlXmas);
 
 // ───────────────────────── 통신 ─────────────────────────
 function send(msg) {
@@ -195,13 +207,51 @@ function profilePayload() {
 
 function afterState() {
   // 방장 화면이 새로 열려 내 답이 사라졌으면, 예전에 보낸 답을 자동으로 다시 보낸다.
-  if (!S.you.done && draft.sentRoom === room && !editing) send(profilePayload());
+  if (S.mode === 'full' && !S.you.profile && draft.sentRoom === room && !editing) send(profilePayload());
+  syncBal();
+  if (S.phase !== 'lobby') { balEditing = false; editing = false; }
   const turnKey = [S.stage, S.q && S.q.n].join(':');
   if (local.item !== turnKey) {
     local.item = turnKey;
     local.acted = false;
     local.log = [];
   }
+}
+
+/** 방장이 알고 있는 내 밸런스 답과 휴대폰의 답을 맞춘다. */
+function syncBal() {
+  const list = S.bal || [];
+  const sig = list.map(balKey).join('\n');
+  if (sig !== balSig) { balSig = sig; balIdx = null; } // 질문 목록이 바뀌면 처음부터 다시 찾는다
+  if (S.you.balLeft === 0) balWasDone = true;
+  for (const q of list) {
+    const k = balKey(q);
+    if (q.v && (!balPending[k] || q.v === balLocal[k])) {
+      balLocal[k] = q.v;
+      delete balPending[k];
+    } else if (!q.v && balLocal[k]) {
+      send({ t: 'bal', a: q.a, b: q.b, v: balLocal[k] }); // 끊긴 사이에 고른 답을 다시 보낸다
+    }
+  }
+}
+
+const balList = () => (S && S.bal) || [];
+const balFirstOpen = (from = 0) => {
+  const list = balList();
+  for (let n = 0; n < list.length; n++) {
+    const i = (from + n) % list.length;
+    if (!balLocal[balKey(list[i])]) return i;
+  }
+  return -1;
+};
+
+function pickBal(i, v) {
+  const q = balList()[i];
+  if (!q) return;
+  const k = balKey(q);
+  balLocal[k] = v;
+  balPending[k] = true;
+  if (!send({ t: 'bal', a: q.a, b: q.b, v })) toast('연결되면 자동으로 보낼게요.');
 }
 
 setInterval(() => {
@@ -231,7 +281,9 @@ function renderNet() {
   if (show) el.textContent = '📡 연결이 끊겼어요. 다시 연결하는 중…';
 }
 
-const hero = (inner) => `<div class="hero"><div class="logo"><span>한켠</span> TMI 게임쇼</div>${inner}</div>`;
+const hero = (inner) => `<div class="hero">${isXmas()
+  ? '<div class="logo xmas"><span>한켠</span><b>솔로들의<br>미리 크리스마스</b></div>'
+  : '<div class="logo"><span>한켠</span> TMI 게임쇼</div>'}${inner}</div>`;
 const tv = '<p class="tv-hint">📺 TV 화면을 봐 주세요</p>';
 
 function viewRoom() {
@@ -252,7 +304,7 @@ function viewForm() {
       ${joinErr ? `<p class="err">${esc(joinErr)}</p>` : ''}
       <button class="btn btn-primary btn-block">입장하기</button>
     </form>
-    <p class="fine">중간에 끊겨도 같은 이름으로 다시 들어오면 점수가 이어져요.</p>`);
+    <p class="fine">중간에 끊겨도 같은 이름으로 다시 들어오면 그대로 이어져요.</p>`);
 }
 
 function viewConnecting() {
@@ -264,6 +316,46 @@ function viewConnecting() {
 
 function viewStopped() {
   return hero(`<p class="sub">${esc(stopped)}</p><button class="btn btn-primary btn-block" data-act="reload">다시 들어가기</button>`);
+}
+
+/** 입장: 밸런스 질문을 하나씩 전부 고른다(건너뛰기 없음). */
+function viewBal() {
+  const list = balList();
+  const i = balIdx === null ? balFirstOpen() : balIdx;
+  const q = list[i];
+  const done = list.filter((x) => balLocal[balKey(x)]).length;
+  if (!q) {
+    return `<div class="center"><div class="spinner"></div><h1>답을 보내는 중…</h1><p class="sub">잠시만 기다려 주세요.</p></div>`;
+  }
+  const mine = balLocal[balKey(q)] || null;
+  // 게임이 시작된 뒤에는 이미 보낸 답을 바꿀 수 없다.
+  const locked = S.phase !== 'lobby' && !!q.v;
+  const b = (k, text) => `<button class="choice bal ${k} ${mine === k ? 'picked' : ''}" data-act="bal" data-i="${i}" data-v="${k}" ${locked ? 'disabled' : ''}><i>${k.toUpperCase()}</i><span>${esc(text)}</span></button>`;
+  return `<div class="vote balq">
+    <div class="bal-prog"><span>${i + 1} / ${list.length}</span><div class="bal-progbar"><i style="width:${Math.round((done / list.length) * 100)}%"></i></div></div>
+    <h1>둘 중 하나만 고른다면?</h1>
+    ${i === 0 && !mine ? `<p class="guide">입장 전에 질문 <b>${list.length}개</b>를 모두 골라 주세요. 고른 답은 이따가 <b>밸런스 게임에서 TV에 공개</b>돼요!</p>` : ''}
+    ${balWasDone ? '<p class="guide"><b>질문이 바뀌었어요.</b> 새 질문만 더 골라 주세요.</p>' : ''}
+    ${b('a', q.a)}<div class="vs-mini">VS</div>${b('b', q.b)}
+    ${locked ? '<p class="guide">게임이 시작돼서 이 답은 바꿀 수 없어요.</p>' : ''}
+    <div class="bal-nav">
+      ${i > 0 ? `<button class="btn btn-ghost" data-act="bal-go" data-i="${i - 1}">← 이전 질문</button>` : '<span></span>'}
+      ${mine && i < list.length - 1 ? `<button class="btn btn-ghost" data-act="bal-go" data-i="${i + 1}">다음 →</button>` : ''}
+    </div>
+  </div>`;
+}
+
+/** 로비에서 내 밸런스 답을 한눈에 보고 고친다. */
+function viewBalEdit() {
+  return `<div class="profile baledit">
+    <h1>내 밸런스 답 ✏️</h1>
+    <p class="sub">바꾸고 싶은 쪽을 누르면 바로 바뀌어요.</p>
+    ${balList().map((q, i) => {
+    const mine = balLocal[balKey(q)];
+    return `<div class="bal-row"><button class="${mine === 'a' ? 'on' : ''}" data-act="bal-set" data-i="${i}" data-v="a">${esc(q.a)}</button><span>vs</span><button class="${mine === 'b' ? 'on' : ''}" data-act="bal-set" data-i="${i}" data-v="b">${esc(q.b)}</button></div>`;
+  }).join('')}
+    <button class="btn btn-primary btn-block" data-act="bal-done">다 고쳤어요</button>
+  </div>`;
 }
 
 function viewProfile() {
@@ -286,30 +378,45 @@ function viewProfile() {
         <label class="lie-check"><input type="radio" name="lie" value="${i}" ${draft.lie === i ? 'checked' : ''}><span>이게 거짓말</span></label>
       </div>`).join('')}
     <p id="profileErr" class="err" hidden></p>
-    <button class="btn btn-primary btn-block" data-act="submit-profile">${S.you.done ? '고친 답 보내기' : '다 썼어요!'}</button>
-    ${S.you.done ? '<button class="btn btn-ghost btn-block" data-act="cancel-edit">고치지 않고 돌아가기</button>' : ''}
+    <button class="btn btn-primary btn-block" data-act="submit-profile">${S.you.profile ? '고친 답 보내기' : '다 썼어요!'}</button>
+    ${S.you.profile ? '<button class="btn btn-ghost btn-block" data-act="cancel-edit">고치지 않고 돌아가기</button>' : ''}
   </div>`;
 }
 
 function viewLobby() {
   return `<div class="center">
-    <div class="big-emoji">✅</div>
-    <h1>준비 완료!</h1>
+    <div class="big-emoji">${isXmas() ? '🎄' : '✅'}</div>
+    <h1>${isXmas() ? '입장 완료!' : '준비 완료!'}</h1>
+    <p class="sub">다 모이면 방장이 게임을 시작해요.</p>
     ${tv}
     <div class="card"><div class="card-label">지금 모인 사람</div><div class="chips" data-bind="players"></div></div>
-    <button class="btn btn-ghost btn-block" data-act="edit">내 답 고치기</button>
+    <button class="btn btn-ghost btn-block" data-act="bal-edit">밸런스 답 고치기</button>
+    ${S.mode === 'full' ? '<button class="btn btn-ghost btn-block" data-act="edit">내 소개 고치기</button>' : ''}
   </div>`;
+}
+
+function viewMenu() {
+  return `<div class="center"><div class="big-emoji">🎲</div><h1>다음 게임을<br>고르는 중…</h1><p class="sub">방장이 TV에서 고르고 있어요.</p>${tv}</div>`;
 }
 
 function viewIntro() {
   const q = S.q;
   return `<div class="center">
-    <div class="stage-no">STAGE ${q.no}</div>
+    <div class="stage-no">GAME ${q.no}</div>
     <div class="big-emoji">${q.emoji}</div>
     <h1>${esc(q.title)}</h1>
     <ul class="rules">${(q.desc || []).map((d) => `<li>${esc(d)}</li>`).join('')}</ul>
     ${tv}
   </div>`;
+}
+
+/** 밸런스 게임: TV에 질문이 떠 있는 동안. 내가 골랐던 답만 조용히 보여 준다. */
+function viewShow() {
+  const q = S.q;
+  const b = (k, text) => `<div class="choice bal static ${k} ${q.my === k ? 'picked' : 'dim'}"><i>${k.toUpperCase()}</i><span>${esc(text)}</span>${q.my === k ? '<em>내가 고른 답</em>' : ''}</div>`;
+  return `<div class="vote">${qno('Q')}<h1>누가 어느 쪽을 골랐을까요?</h1>
+    ${b('a', q.a)}<div class="vs-mini">VS</div>${b('b', q.b)}
+    <p class="guide">내 답은 아직 비밀! 곧 TV에 공개돼요 🤫</p>${tv}</div>`;
 }
 
 function viewResume() {
@@ -322,12 +429,6 @@ const sec = '<span class="sec" data-bind="sec"></span>';
 function viewVote() {
   const q = S.q;
   const voted = q.my !== null && q.my !== undefined;
-  if (S.stage === 'balance') {
-    const b = (k, text) => `<button class="choice bal ${k} ${q.my === k ? 'picked' : ''}" data-act="vote" data-v="${k}" ${voted ? 'disabled' : ''}><i>${k.toUpperCase()}</i><span>${esc(text)}</span></button>`;
-    return `<div class="vote">${qno('Q')}<h1>둘 중 하나만 고른다면? ${sec}</h1>
-      ${b('a', q.a)}<div class="vs-mini">VS</div>${b('b', q.b)}
-      ${voted ? `<p class="done-note">선택 완료!</p>${tv}` : ''}</div>`;
-  }
   if (S.stage === 'tmi') {
     const card = `<div class="card tmi"><div class="card-label">Q. ${esc(q.question)}</div><div class="tmi-a">“${esc(q.answer)}”</div></div>`;
     if (q.isAuthor) {
@@ -361,7 +462,7 @@ function viewReveal() {
     const pct = (k) => (tot ? (k === 'a' ? pctA : 100 - pctA) : 0);
     const row = (k, text) => `<div class="bar ${k} ${q.my === k ? 'mine' : ''}"><div class="bar-fill" style="width:${pct(k)}%"></div><span class="bar-text">${esc(text)}${q.my === k ? ' <em>나</em>' : ''}</span><b>${pct(k)}%</b></div>`;
     return `<div class="center">${qno('Q')}<h1>결과 공개!</h1>${row('a', q.a)}${row('b', q.b)}
-      <p class="sub">${q.my ? '왜 골랐는지 얘기해 봐요 🗣️' : '이번엔 고르지 못했어요'}</p>${tv}</div>`;
+      <p class="sub">${q.my ? '왜 골랐는지 얘기해 봐요 🗣️' : '이 질문은 고르기 전이었어요'}</p>${tv}</div>`;
   }
   if (S.stage === 'tmi') {
     const body = q.isAuthor
@@ -439,15 +540,12 @@ function viewDrawing() {
     <p class="guide">📺 그림은 TV에 나와요. 띄어쓰기는 틀려도 괜찮아요.</p></div>`;
 }
 
+/** 마무리: 순위·시상 없이 인사만 */
 function viewEnd() {
-  const q = S.q;
-  const medal = ['🥇', '🥈', '🥉'];
   return `<div class="center end">
-    <div class="big-emoji">${medal[S.you.rank - 1] || '👏'}</div>
-    <h1>${S.you.rank}위 · ${S.you.score}점</h1>
-    <ol class="rank">${(q.ranking || []).map((r) => `<li class="${r.name === S.you.name ? 'me' : ''}"><span>${medal[r.rank - 1] || r.rank}</span><b>${esc(r.name)}</b><em>${r.score}점</em></li>`).join('')}</ol>
-    ${(q.awards || []).map((a) => `<div class="card award"><div class="card-label">${a.emoji} ${esc(a.title)}</div><div class="award-name">${esc(a.name)}</div><div class="award-desc">${esc(a.desc)}</div></div>`).join('')}
-    <p class="sub">오늘 즐거웠어요! 한켠에서 또 만나요 🤎</p>
+    <div class="big-emoji">${isXmas() ? '🎄' : '👋'}</div>
+    <h1>즐거웠어요!</h1>
+    <p class="sub">${isXmas() ? '메리 미리 크리스마스 🎁<br>오늘 함께해 주셔서 고마워요.' : '오늘 함께해 주셔서 고마워요.<br>한켠에서 또 만나요 🤎'}</p>
   </div>`;
 }
 
@@ -457,12 +555,21 @@ function currentView() {
   if (stopped) return ['stopped', viewStopped];
   if (mode === 'form') return ['form:' + joinErr, viewForm];
   if (!S) return ['connecting:' + hostMissing, viewConnecting];
-  if (!S.you.done || editing) return ['profile:' + S.you.done, viewProfile];
+  // 입장: 밸런스 질문을 전부 고르고 → (전체 모드는) 소개를 쓴다
+  if (S.bal && (S.you.balLeft > 0 || balFirstOpen() >= 0)) {
+    const i = balIdx === null ? balFirstOpen() : balIdx;
+    const cur = balList()[i];
+    return [['bal', i, cur ? balKey(cur) : '', S.phase === 'lobby'].join(':'), viewBal];
+  }
+  if (balEditing && S.bal && S.phase === 'lobby') return ['baledit', viewBalEdit];
+  if (S.mode === 'full' && (!S.you.profile || editing)) return ['profile:' + S.you.profile, viewProfile];
   const q = S.q || {};
   switch (S.phase) {
-    case 'lobby': return ['lobby', viewLobby];
-    case 'intro': return ['intro:' + S.stage, viewIntro];
+    case 'lobby': return ['lobby:' + S.mode, viewLobby];
+    case 'menu': return ['menu', viewMenu];
+    case 'intro': return ['intro:' + S.stage + q.no, viewIntro];
     case 'resume': return ['resume', viewResume];
+    case 'show': return [['show', q.n, q.my].join(':'), viewShow];
     case 'vote': return [['vote', S.stage, q.n, q.my, q.isAuthor, local.acted].join(':'), viewVote];
     case 'reveal': return [['reveal', S.stage, q.n].join(':'), viewReveal];
     case 'pick': return [['pick', q.n, q.isDrawer].join(':'), viewPick];
@@ -473,6 +580,13 @@ function currentView() {
 }
 
 function render() {
+  document.body.classList.toggle('xmas', isXmas());
+  const title = isXmas() ? '솔로들의 미리 크리스마스' : '한켠 TMI 게임쇼';
+  if (document.title !== title) {
+    document.title = title;
+    const tc = $('meta[name="theme-color"]');
+    if (tc) tc.content = isXmas() ? '#1f4d3a' : '#584536';
+  }
   const [key, build] = currentView();
   if (key !== viewKey) {
     // 화면 종류가 바뀔 때만 통째로 새로 그린다(입력 중인 글자나 그림이 지워지지 않게).
@@ -496,7 +610,7 @@ function update() {
   top.hidden = !S || mode !== 'live' || !!stopped;
   if (S) {
     $('#topName').textContent = S.you.name;
-    $('#topScore').textContent = S.scored ? `${S.you.score}점 · ${S.you.rank}위` : `방 ${S.code}`;
+    $('#topScore').textContent = S.scored ? `${S.you.score}점` : `방 ${S.code}`;
   }
   if (!S) return;
   const q = S.q || {};
@@ -609,12 +723,32 @@ app.addEventListener('click', (e) => {
   const act = b.dataset.act;
   keepAwake();
   if (act === 'vote') {
-    const raw = b.dataset.v;
-    const v = S.stage === 'balance' ? raw : Number(raw);
-    if (send({ t: 'vote', v })) {
+    if (send({ t: 'vote', v: Number(b.dataset.v) })) {
       $$('[data-act="vote"]', app).forEach((x) => { x.disabled = true; });
       b.classList.add('picked');
     } else toast('연결을 확인하는 중이에요. 잠시 뒤 다시 눌러 주세요.');
+  } else if (act === 'bal') {
+    // 입장 질문: 고르면 잠깐 표시한 뒤 다음(아직 안 고른) 질문으로 넘어간다.
+    const i = Number(b.dataset.i);
+    pickBal(i, b.dataset.v);
+    $$('[data-act="bal"]', app).forEach((x) => { x.classList.toggle('picked', x === b); x.disabled = true; });
+    setTimeout(() => {
+      const next = balFirstOpen(i + 1);
+      balIdx = next < 0 ? null : next;
+      render();
+    }, 230);
+  } else if (act === 'bal-go') {
+    balIdx = Number(b.dataset.i);
+    render();
+  } else if (act === 'bal-edit') {
+    balEditing = true;
+    render();
+  } else if (act === 'bal-set') {
+    pickBal(Number(b.dataset.i), b.dataset.v);
+    $$('button', b.closest('.bal-row')).forEach((x) => x.classList.toggle('on', x === b));
+  } else if (act === 'bal-done') {
+    balEditing = false;
+    render();
   } else if (act === 'decoy') {
     local.acted = Number(b.dataset.v);
     render();
@@ -650,7 +784,7 @@ app.addEventListener('click', (e) => {
     if (!send(profilePayload())) toast('연결되면 자동으로 보낼게요.');
     b.disabled = true;
     b.textContent = '보내는 중…';
-    if (S.you.done) render();
+    if (S.you.profile) render();
   } else if (act === 'color') {
     pad.color = Number(b.dataset.i);
     pad.eraser = false;
@@ -732,5 +866,6 @@ if (room && me.room === room && me.name) {
   mode = 'live';
   connect();
 }
+letItSnow(14);
 render();
 window.__play = { get S() { return S; }, get online() { return online; } };

@@ -1,10 +1,13 @@
 {
-  "name": "hankyeon-tmi-show-tests",
+  "name": "hankyeon-party-tests",
   "private": true,
   "type": "module",
-  "description": "한켠 TMI 게임쇼 자동 테스트(방장 1 + 참가자 4, 실제 PeerJS 연결). 설치된 Google Chrome을 사용합니다.",
+  "description": "한켠 \"솔로들의 미리 크리스마스\" 자동 테스트(방장 1 + 참가자 4, 실제 PeerJS 연결). 설치된 Google Chrome을 사용합니다.",
   "scripts": {
-    "test": "node e2e.mjs"
+    "test": "node xmas.mjs && node e2e.mjs && node layout8.mjs",
+    "test:xmas": "node xmas.mjs",
+    "test:full": "node e2e.mjs",
+    "test:layout": "node layout8.mjs"
   },
   "devDependencies": {
     "playwright-core": "1.49.1"

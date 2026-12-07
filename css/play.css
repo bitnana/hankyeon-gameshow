@@ -171,3 +171,35 @@ body.drawing-mode #app { padding: 0.5rem 0.6rem calc(env(safe-area-inset-bottom)
 /* 알림 */
 #net { position: fixed; left: 0.8rem; right: 0.8rem; bottom: calc(env(safe-area-inset-bottom) + 0.8rem); background: var(--walnut-dark); color: var(--ivory); border-radius: 0.9rem; padding: 0.7rem 1rem; text-align: center; font-size: 0.95rem; z-index: 9; }
 #toast { position: fixed; left: 50%; transform: translateX(-50%); top: 4.2rem; max-width: 88vw; background: var(--walnut-dark); color: var(--ivory); border-radius: 0.9rem; padding: 0.6rem 1rem; font-size: 0.95rem; z-index: 10; text-align: center; animation: rise-in 0.2s ease; }
+
+/* 입장: 밸런스 질문 고르기 */
+.bal-prog { display: flex; align-items: center; gap: 0.7rem; font-family: var(--font-title); font-size: 1.05rem; color: var(--walnut); }
+.bal-prog span { flex: none; min-width: 3.6em; }
+.bal-progbar { flex: 1; height: 0.6rem; border-radius: 999px; background: var(--ivory-3); overflow: hidden; }
+.bal-progbar i { display: block; height: 100%; border-radius: 999px; background: var(--terra); transition: width 0.25s ease; }
+.balq .choice.bal { min-height: 25dvh; }
+.bal-nav { display: flex; justify-content: space-between; gap: 0.6rem; margin-top: 0.2rem; }
+.bal-nav .btn { font-size: 1rem; padding: 0.75em 1.2em; min-height: 3rem; }
+.choice.bal.static { min-height: 17dvh; box-shadow: none; }
+.choice.bal.static.dim { opacity: 0.45; }
+.choice.bal.static em { font-style: normal; font-family: var(--font-body); font-weight: 700; font-size: 0.85rem; background: rgba(255, 255, 255, 0.92); color: var(--walnut-dark); padding: 0.2em 0.8em; border-radius: 999px; }
+.bal-row { display: grid; grid-template-columns: 1fr auto 1fr; align-items: stretch; gap: 0.4rem; }
+.bal-row span { align-self: center; font-family: var(--font-title); font-size: 0.85rem; color: var(--walnut-soft); }
+.bal-row button { border: 0; border-radius: 0.9rem; background: var(--paper); color: var(--walnut-dark); min-height: 3.6rem; padding: 0.5rem 0.6rem; font-size: 1rem; font-weight: 700; line-height: 1.35; word-break: keep-all; box-shadow: 0 2px 0 var(--ivory-3); }
+.bal-row button.on { background: var(--terra); color: #fff; box-shadow: 0 2px 0 var(--terra-dark); }
+.bal-row button:last-child.on { background: var(--walnut); box-shadow: 0 2px 0 var(--walnut-dark); }
+
+/* ───────── 크리스마스 꾸밈 ───────── */
+.logo.xmas { display: flex; flex-direction: column; align-items: center; gap: 0.5rem; }
+.logo.xmas span { font-size: 1.15rem; }
+.logo.xmas b { font-weight: 400; font-size: 2.1rem; line-height: 1.25; color: var(--walnut-dark); word-break: keep-all; }
+.logo.xmas b::before { content: '🎄'; display: block; font-size: 2.6rem; line-height: 1.2; }
+body.xmas #app { position: relative; padding-top: 2.5rem; }
+body.xmas #app::before, body.xmas #app::after { content: ''; position: absolute; top: 0; left: 0; right: 0; height: 1.75rem; background: var(--lights) repeat-x center top / 10.5rem 1.75rem; pointer-events: none; }
+body.xmas #app::after { background-image: var(--glow); animation: twinkle 2.4s ease-in-out infinite; }
+body.xmas.drawing-mode #app { padding-top: 0.5rem; }
+body.xmas.drawing-mode #app::before, body.xmas.drawing-mode #app::after, body.drawing-mode #snow { display: none; }
+body.xmas .lie-field.is-lie { background: #fdf1ee; }
+@media (prefers-reduced-motion: reduce) {
+  body.xmas #app::after { animation: none; }
+}

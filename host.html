@@ -3,16 +3,16 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>한켠 TMI 게임쇼 · TV 화면</title>
+  <title>한켠 솔로들의 미리 크리스마스 · TV 화면</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Gowun+Batang:wght@400;700&family=Jua&family=Noto+Sans+KR:wght@400;500;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="css/common.css">
   <link rel="stylesheet" href="css/host.css">
 </head>
-<body class="tv" data-phase="lobby">
+<body class="tv xmas" data-phase="lobby">
   <header id="topbar">
-    <div class="brand"><span class="brand-mark">한켠</span> TMI 게임쇼</div>
+    <div class="brand"><span class="brand-mark">한켠</span> <span id="brandTitle">솔로들의 미리 크리스마스</span></div>
     <ol id="stepper"></ol>
     <div id="timer" hidden><span id="timerNum">15</span></div>
   </header>
@@ -30,9 +30,13 @@
           <div id="localWarn" class="local-warn" hidden></div>
         </div>
         <div class="lobby-right">
+          <div class="lobby-top">
+            <h1 id="lobbyTitle" class="lobby-title">솔로들의 미리 크리스마스</h1>
+            <span id="modeSeg" class="seg mode-seg" title="게임 모드"></span>
+          </div>
+          <p id="lobbyNote" class="lobby-note"></p>
           <h2 class="lobby-h">참가자 <span id="playerCount">0/8</span></h2>
           <div id="lobbyPlayers" class="lobby-players"></div>
-          <p class="lobby-note">입장하면 휴대폰에서 <b>TMI 질문 5개</b>와 <b>나에 대한 문장 3개</b>(진실 2 + 거짓 1)를 적어요.</p>
           <div id="settings" class="settings"></div>
           <div class="lobby-actions">
             <button id="startBtn" class="btn btn-primary btn-xl" data-act="start" disabled>게임쇼 시작 ▶</button>
@@ -68,7 +72,7 @@
     </main>
 
     <aside id="side">
-      <h3 class="side-h">점수판</h3>
+      <h3 id="sideH" class="side-h">점수판</h3>
       <ol id="scoreboard"></ol>
       <div class="side-join">
         <div id="miniQr" class="mini-qr"></div>
@@ -77,7 +81,7 @@
       <div id="controls">
         <button class="btn btn-primary btn-next" data-act="next"><span id="nextLabel">다음 ▶</span><small>스페이스바</small></button>
         <div class="ctrl-row">
-          <button class="btn btn-ghost btn-sm" data-act="skip">단계 건너뛰기</button>
+          <button class="btn btn-ghost btn-sm" data-act="skip">↩ 게임 고르기로</button>
           <button class="btn btn-ghost btn-sm" data-act="sound" id="soundBtn">🔊</button>
           <button class="btn btn-ghost btn-sm" data-act="fullscreen">⛶</button>
         </div>
@@ -88,6 +92,27 @@
   <div id="workCounter" hidden></div>
   <div id="netBadge" hidden></div>
   <div id="blocker" hidden></div>
+
+  <!-- 밸런스 질문 편집 (로비에서만 열림) -->
+  <div id="editor" hidden>
+    <div class="ed-box" role="dialog" aria-label="밸런스 질문 편집">
+      <div class="ed-head">
+        <h2>✏️ 밸런스 질문 편집</h2>
+        <span id="edMode" class="ed-mode"></span>
+      </div>
+      <p class="ed-help">한 줄에 질문 하나, <b>A vs B</b> 형식으로 적어 주세요. <b>#</b>으로 시작하는 줄은 쓰지 않아요(예비 질문은 #만 지우면 켜져요).<br>
+        참가자는 입장할 때 여기 있는 질문을 <b>전부</b> 고릅니다. 저장하면 이 노트북 브라우저에 남아 다음에도 그대로 쓰여요.</p>
+      <p id="edWarn" class="ed-warn" hidden></p>
+      <textarea id="edText" spellcheck="false" autocomplete="off" placeholder="예) 레드 와인 vs 화이트 와인"></textarea>
+      <div id="edStatus" class="ed-status"></div>
+      <div class="ed-actions">
+        <button class="btn btn-ghost" data-act="ed-reset">기본값으로 되돌리기</button>
+        <span class="ed-gap"></span>
+        <button class="btn btn-ghost" data-act="ed-close">닫기</button>
+        <button class="btn btn-primary" data-act="ed-save">저장</button>
+      </div>
+    </div>
+  </div>
 
   <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js" integrity="sha384-nlUQ8ZqCbvStErob+biJNzSgltf6urV3VGqhfIfzhmg9RXmpeRm76ELw0pYnKlTR" crossorigin="anonymous"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js" integrity="sha384-mZT2gIty7ZDdOGkxfP6joZcYdMW1Jvj9dRlfpTmaJAKKXTqzygtB22k7FLe+KZC1" crossorigin="anonymous"></script>

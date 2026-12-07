@@ -20,13 +20,33 @@ export function parseLines(text) {
     .filter((s) => s && !s.startsWith('#'));
 }
 
+/**
+ * "A vs B" 형식의 여러 줄 글자를 검사한다.
+ * items: 쓸 수 있는 질문, bad: 형식이 틀린 줄(몇 번째 줄인지 포함), long: 한쪽이 너무 긴 질문 수
+ */
+export function checkBalanceText(text) {
+  const items = [];
+  const bad = [];
+  const seen = new Set();
+  let long = 0;
+  String(text || '').split('\n').forEach((raw, i) => {
+    const line = raw.replace(/\s+/g, ' ').trim();
+    if (!line || line.startsWith('#')) return;
+    const parts = line.split(/\s+vs\.?\s+/i).map((x) => x.trim());
+    if (parts.length !== 2 || !parts[0] || !parts[1]) return bad.push({ line: i + 1, text: line });
+    const a = parts[0].slice(0, 40);
+    const b = parts[1].slice(0, 40);
+    const key = a + '|' + b;
+    if (seen.has(key)) return; // 같은 질문이 두 번 있으면 한 번만
+    seen.add(key);
+    if ([...a].length > 18 || [...b].length > 18) long++;
+    items.push({ a, b });
+  });
+  return { items, bad, long };
+}
+
 export function parseBalance(text) {
-  return parseLines(text)
-    .map((line) => {
-      const parts = line.split(/\s+vs\s+/i);
-      return parts.length === 2 && parts[0] && parts[1] ? { a: parts[0], b: parts[1] } : null;
-    })
-    .filter(Boolean);
+  return checkBalanceText(text).items;
 }
 
 export function cleanText(s, max) {
@@ -94,4 +114,20 @@ export async function keepAwake() {
   } catch {
     /* 지원하지 않거나 거절된 경우 그냥 넘어간다 */
   }
+}
+
+/** 크리스마스 화면용 눈송이를 만든다(보이기·숨기기는 CSS가 body.xmas 여부로 정한다). */
+export function letItSnow(count) {
+  if (document.getElementById('snow')) return;
+  const box = document.createElement('div');
+  box.id = 'snow';
+  box.setAttribute('aria-hidden', 'true');
+  for (let i = 0; i < count; i++) {
+    const f = document.createElement('i');
+    const size = 0.5 + Math.random() * 0.7;
+    const dur = 11 + Math.random() * 12;
+    f.style.cssText = `left:${(Math.random() * 100).toFixed(1)}%;--s:${size.toFixed(2)};--drift:${(Math.random() * 6 - 3).toFixed(1)}vw;animation-duration:${dur.toFixed(1)}s;animation-delay:-${(Math.random() * dur).toFixed(1)}s;opacity:${(0.55 + Math.random() * 0.4).toFixed(2)}`;
+    box.appendChild(f);
+  }
+  document.body.prepend(box);
 }

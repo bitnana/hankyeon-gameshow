@@ -25,7 +25,7 @@ body.tv {
 .brand { font-family: var(--font-title); font-size: 1.7rem; white-space: nowrap; }
 .brand-mark { background: var(--terra); color: #fff; padding: 0.1em 0.45em; border-radius: 0.4em; margin-right: 0.2em; }
 #stepper { list-style: none; display: flex; gap: 0.5rem; margin: 0 auto; padding: 0; font-size: 1rem; }
-#stepper li { display: flex; align-items: center; gap: 0.4em; padding: 0.3em 0.9em 0.3em 0.35em; border-radius: 999px; background: rgba(246, 239, 228, 0.12); color: rgba(246, 239, 228, 0.6); white-space: nowrap; }
+#stepper li { display: flex; align-items: center; gap: 0.4em; padding: 0.3em 0.9em 0.3em 0.35em; transition: background 0.2s ease; border-radius: 999px; background: rgba(246, 239, 228, 0.12); color: rgba(246, 239, 228, 0.6); white-space: nowrap; }
 #stepper li i { font-style: normal; width: 1.5em; height: 1.5em; border-radius: 50%; display: grid; place-items: center; background: rgba(246, 239, 228, 0.18); font-size: 0.85em; }
 #stepper li.on { background: var(--ivory); color: var(--walnut-dark); font-weight: 700; }
 #stepper li.on i { background: var(--terra); color: #fff; }
@@ -38,11 +38,11 @@ body[data-phase='lobby'] #stepper li { color: rgba(246, 239, 228, 0.8); }
 #timerbar i { display: block; height: 100%; width: 0; background: var(--terra); transition: width 0.2s linear; }
 
 /* ── 본문 배치 ── */
-#layout { flex: 1; min-height: 0; display: flex; }
+#layout { flex: 1; min-height: 0; display: flex; position: relative; }
 #main { flex: 1; min-width: 0; padding: 1.4rem 1.8rem; display: flex; }
 #main > section { flex: 1; min-width: 0; min-height: 0; }
 #side { width: 17.5rem; flex: none; background: var(--ivory-2); padding: 1.2rem 1rem; display: flex; flex-direction: column; gap: 0.8rem; }
-body[data-phase='lobby'] #side, body[data-phase='end'] #side { display: none; }
+body[data-phase='lobby'] #side, body[data-phase='menu'] #side, body[data-phase='end'] #side { display: none; }
 
 .side-h { font-size: 1.3rem; color: var(--walnut); }
 #scoreboard { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.35rem; flex: 1; min-height: 0; overflow: hidden; }
@@ -78,17 +78,29 @@ body[data-phase='lobby'] #side, body[data-phase='end'] #side { display: none; }
 .code { font-family: var(--font-title); font-size: 4.2rem; letter-spacing: 0.12em; color: var(--terra); line-height: 1; }
 .join-url { font-size: 0.85rem; color: var(--walnut-soft); word-break: break-all; text-align: center; }
 .local-warn { font-size: 0.8rem; background: var(--terra-soft); color: var(--terra-dark); border-radius: 0.6rem; padding: 0.5rem 0.8rem; line-height: 1.5; }
-.lobby-right { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 0.9rem; }
-.lobby-h { font-size: 2.2rem; color: var(--walnut); }
+.lobby-right { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 0.7rem; }
+.lobby-top { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+.lobby-title { font-size: 2.5rem; line-height: 1.1; color: var(--walnut-dark); white-space: nowrap; }
+body.xmas .lobby-title::before { content: '🎄 '; }
+.mode-seg { flex: none; background: var(--ivory-2); }
+.mode-seg button { font-size: 0.85rem; }
+.lobby-h { font-size: 1.6rem; color: var(--walnut); margin-top: 0.2rem; }
 .lobby-h span { font-size: 0.7em; color: var(--terra); margin-left: 0.3em; }
 .lobby-players { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.7rem; }
-.slot { height: 5.4rem; border-radius: 1rem; border: 0; background: var(--paper); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.2rem; font-size: 1rem; box-shadow: 0 0.2rem 0.6rem rgba(88, 69, 54, 0.1); animation: pop-in 0.25s ease; }
+.slot { height: 5.2rem; position: relative; overflow: hidden; padding: 0 0.4rem; border-radius: 1rem; border: 0; background: var(--paper); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.2rem; font-size: 1rem; box-shadow: 0 0.2rem 0.6rem rgba(88, 69, 54, 0.1); animation: pop-in 0.25s ease; }
 .slot b { font-family: var(--font-title); font-weight: 400; font-size: 1.7rem; }
 .slot span { font-size: 0.9rem; color: var(--walnut-soft); }
 .slot.ready { background: var(--green-soft); }
 .slot.ready span { color: #2f5b39; }
 .slot.off { opacity: 0.5; }
 .slot.empty { background: transparent; box-shadow: none; border: 0.15rem dashed var(--ivory-3); color: var(--ivory-3); animation: none; }
+.slot b { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.slot-bar { position: absolute; left: 0; right: 0; bottom: 0; height: 0.35rem; background: var(--ivory-2); }
+.slot-bar i { display: block; height: 100%; background: var(--terra); transition: width 0.25s ease; }
+.slot.ready .slot-bar { display: none; }
+.edit-btn { border: 0; border-radius: 999px; background: var(--paper); color: var(--walnut-dark); font-weight: 700; font-size: 0.9rem; padding: 0.38em 1em; box-shadow: inset 0 0 0 0.12rem var(--walnut); white-space: nowrap; }
+.edit-btn small { font-weight: 400; color: var(--walnut-soft); margin-left: 0.4em; }
+.edit-btn.custom small { color: var(--terra-dark); font-weight: 700; }
 .lobby-note { font-family: var(--font-serif); font-size: 1.15rem; color: var(--walnut); }
 .settings { display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem 1.6rem; background: var(--ivory-2); border-radius: 1rem; padding: 0.9rem 1.2rem; }
 .set-row { display: flex; align-items: center; justify-content: space-between; gap: 0.6rem; font-size: 0.95rem; }
@@ -225,37 +237,6 @@ body[data-phase='lobby'] #side, body[data-phase='end'] #side { display: none; }
 .fi.ok em { font-style: normal; font-family: var(--font-title); }
 .fi.close { background: var(--terra-soft); }
 
-/* ── 시상 ── */
-.end { flex: 1; display: flex; flex-direction: column; gap: 1rem; min-height: 0; }
-.end h1 { font-size: 3rem; text-align: center; color: var(--walnut-dark); flex: none; }
-.end-cols { flex: 1; min-height: 0; display: flex; gap: 2rem; align-items: center; }
-.rank { list-style: none; margin: 0; padding: 0; width: 28rem; flex: none; display: flex; flex-direction: column; gap: 0.5rem; }
-.rank li { display: flex; align-items: center; gap: 1rem; background: var(--paper); border-radius: 1rem; padding: 0.45rem 1.4rem; font-size: 1.7rem; animation: rise-in 0.4s ease backwards; }
-.rank li:nth-child(2) { animation-delay: 0.1s; }
-.rank li:nth-child(3) { animation-delay: 0.2s; }
-.rank li:nth-child(n + 4) { animation-delay: 0.3s; }
-.rank li.r1 { background: var(--terra); color: #fff; font-size: 2.4rem; padding: 0.6rem 1.4rem; }
-.rank.many { gap: 0.4rem; }
-.rank.many li { font-size: 1.35rem; padding: 0.3rem 1.2rem; }
-.rank.many li.r1 { font-size: 1.9rem; padding: 0.45rem 1.2rem; }
-.rank-no { width: 1.6em; text-align: center; font-family: var(--font-title); }
-.rank-name { flex: 1; font-family: var(--font-title); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.rank-score { font-family: var(--font-title); }
-.rank-score small { font-size: 0.55em; margin-left: 0.1em; }
-.awards { flex: 1; min-width: 0; display: grid; grid-template-columns: 1fr; gap: 0.8rem; align-content: center; }
-.awards.many { grid-template-columns: 1fr 1fr; }
-.award { min-width: 0; display: flex; align-items: center; gap: 1.1rem; background: var(--paper); border-radius: 1.3rem; padding: 0.8rem 1.3rem; border-left: 0.6rem solid var(--terra); box-shadow: 0 0.3rem 0.9rem rgba(88, 69, 54, 0.1); animation: pop-in 0.4s ease backwards; animation-delay: 0.5s; }
-.award:nth-child(2) { animation-delay: 0.8s; }
-.award:nth-child(3) { animation-delay: 1.1s; }
-.award:nth-child(4) { animation-delay: 1.4s; }
-.award-emoji { font-size: 3.2rem; line-height: 1; flex: none; }
-.award-body { min-width: 0; }
-.award-title { font-family: var(--font-title); font-size: 1.25rem; color: var(--terra); }
-.award-name { font-family: var(--font-title); font-size: 2.3rem; line-height: 1.15; color: var(--walnut-dark); }
-.award-desc { font-size: 1.25rem; font-weight: 700; color: var(--walnut); line-height: 1.35; word-break: keep-all; }
-.award-sub { font-family: var(--font-serif); font-size: 1rem; color: var(--walnut-soft); line-height: 1.4; }
-.awards.many .award-name { font-size: 2rem; }
-.awards.many .award-desc { font-size: 1.1rem; }
 .end-actions { display: flex; justify-content: center; gap: 0.8rem; font-size: 1.1rem; flex: none; }
 
 /* ── 구석 도구 ── */
@@ -270,3 +251,76 @@ body.has-work #main { padding-bottom: 4.6rem; }
 #blocker { position: fixed; inset: 0; background: rgba(59, 45, 34, 0.8); display: grid; place-items: center; z-index: 10; }
 .blocker-box { background: var(--paper); border-radius: 1.4rem; padding: 2rem 2.6rem; text-align: center; display: flex; flex-direction: column; gap: 1rem; font-size: 1.2rem; max-width: 36rem; }
 .blocker-box h2 { font-size: 1.8rem; }
+
+/* ── 게임 고르기 ── */
+.menu { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 1.1rem; }
+.menu-head { text-align: center; flex: none; }
+.menu-head h1 { font-size: 3.2rem; color: var(--walnut-dark); }
+.menu-head p { font-family: var(--font-serif); font-size: 1.25rem; color: var(--walnut-soft); margin-top: 0.2rem; }
+.games { flex: 1; min-height: 0; display: grid; gap: 1.4rem; grid-template-columns: repeat(2, minmax(0, 26rem)); justify-content: center; }
+.games.n4 { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1rem; }
+.game-card { position: relative; border: 0; border-radius: 1.8rem; background: var(--paper); color: var(--walnut-dark); padding: 1.4rem 1.2rem; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.6rem; text-align: center; box-shadow: 0 0.5rem 0 var(--ivory-3), 0 0.8rem 1.6rem rgba(88, 69, 54, 0.14); border-top: 0.6rem solid var(--terra); transition: transform 0.1s ease, box-shadow 0.1s ease; min-height: 0; }
+.game-card:nth-child(even) { border-top-color: var(--walnut); }
+.game-card:hover:not(:disabled) { transform: translateY(-0.25rem); }
+.game-card:active:not(:disabled) { transform: translateY(0.3rem); box-shadow: 0 0.2rem 0 var(--ivory-3); }
+.game-card:disabled { opacity: 0.45; cursor: not-allowed; }
+.gc-emoji { font-size: 5.5rem; line-height: 1.1; }
+.game-card b { font-family: var(--font-title); font-weight: 400; font-size: 2.6rem; line-height: 1.15; word-break: keep-all; }
+.gc-tag { font-size: 1.25rem; color: var(--walnut); word-break: keep-all; }
+.gc-note { font-size: 1.05rem; font-weight: 700; color: var(--terra-dark); background: var(--terra-soft); padding: 0.25em 0.9em; border-radius: 999px; }
+.gc-done { position: absolute; top: 1rem; right: 1rem; font-size: 0.95rem; font-weight: 700; background: var(--green); color: #fff; padding: 0.2em 0.8em; border-radius: 999px; }
+.games.n4 .gc-emoji { font-size: 4.2rem; }
+.games.n4 .game-card b { font-size: 1.9rem; }
+.games.n4 .gc-tag { font-size: 1.05rem; }
+.games.n4 .gc-note { font-size: 0.9rem; }
+.menu-wait { flex: none; text-align: center; font-size: 1.15rem; color: var(--walnut); }
+.menu-wait b { color: var(--terra-dark); }
+.menu-foot { flex: none; display: flex; justify-content: center; align-items: center; gap: 0.8rem; font-size: 1rem; }
+.btn-end { background: var(--walnut); color: var(--ivory); font-size: 1.15rem; padding: 0.65em 1.8em; }
+
+/* ── 마무리 ── */
+.bye { margin: auto; display: flex; flex-direction: column; align-items: center; gap: 1rem; text-align: center; animation: pop-in 0.4s ease; }
+.bye-emoji { font-size: 7rem; line-height: 1; }
+.bye h1 { font-size: 6rem; color: var(--walnut-dark); }
+.bye-sub { font-family: var(--font-serif); font-size: 2rem; line-height: 1.6; color: var(--walnut); }
+.bye .chips { max-width: 50rem; margin-top: 0.4rem; }
+.bye .end-actions { margin-top: 1.4rem; }
+
+/* ── 밸런스 질문 편집 창 ── */
+#editor { position: fixed; inset: 0; z-index: 8; background: rgba(23, 30, 26, 0.62); display: grid; place-items: center; }
+.ed-box { width: 52rem; max-width: 94vw; height: 39rem; max-height: 92vh; background: var(--ivory); border-radius: 1.6rem; padding: 1.4rem 1.8rem; display: flex; flex-direction: column; gap: 0.7rem; box-shadow: 0 1.2rem 3rem rgba(0, 0, 0, 0.35); }
+.ed-head { display: flex; align-items: baseline; gap: 1rem; }
+.ed-head h2 { font-size: 1.9rem; color: var(--walnut-dark); }
+.ed-mode { font-size: 0.95rem; font-weight: 700; color: var(--terra-dark); background: var(--terra-soft); padding: 0.15em 0.8em; border-radius: 999px; }
+.ed-help { font-size: 0.98rem; line-height: 1.6; color: var(--walnut); }
+.ed-help b { color: var(--terra-dark); }
+.ed-warn { font-size: 0.95rem; line-height: 1.5; background: var(--terra-soft); color: var(--terra-dark); border-radius: 0.7rem; padding: 0.5rem 0.9rem; font-weight: 700; }
+#edText { flex: 1; min-height: 0; width: 100%; resize: none; border: 0.15rem solid var(--ivory-3); border-radius: 1rem; background: var(--paper); padding: 0.9rem 1.1rem; font-family: var(--font-body); font-size: 1.15rem; line-height: 1.75; color: var(--walnut-dark); outline: none; }
+#edText:focus { border-color: var(--walnut); }
+.ed-status { flex: none; min-height: 2.4rem; max-height: 9rem; overflow: auto; font-size: 1rem; line-height: 1.5; border-radius: 0.7rem; padding: 0.45rem 0.9rem; background: var(--ivory-2); color: var(--walnut-dark); }
+.ed-status.ok { background: var(--green-soft); color: #1f5a37; font-weight: 700; }
+.ed-status.bad { background: var(--terra-soft); color: var(--terra-dark); font-weight: 700; }
+.ed-status ul { margin: 0.2rem 0 0; padding-left: 1.3rem; font-weight: 400; }
+.ed-status.shake { animation: shake 0.35s ease; }
+@keyframes shake { 20%, 60% { transform: translateX(-0.4rem); } 40%, 80% { transform: translateX(0.4rem); } }
+.ed-actions { display: flex; align-items: center; gap: 0.7rem; font-size: 1.05rem; }
+.ed-gap { flex: 1; }
+
+/* ───────── 크리스마스 꾸밈: 위쪽 띠 아래로 전구 줄이 늘어진다 ───────── */
+body.tv.xmas {
+  background:
+    radial-gradient(60rem 30rem at 110% -10%, rgba(192, 57, 43, 0.1), transparent 60%),
+    radial-gradient(50rem 30rem at -10% 110%, rgba(31, 77, 58, 0.14), transparent 60%),
+    var(--ivory);
+}
+body.xmas #layout::before, body.xmas #layout::after { content: ''; position: absolute; top: -0.15rem; left: 0; right: 0; height: 2rem; background: var(--lights) repeat-x left top / 12rem 2rem; pointer-events: none; z-index: 2; }
+body.xmas #layout::after { background-image: var(--glow); animation: twinkle 2.4s ease-in-out infinite; }
+body.xmas #main { padding-top: 2.1rem; }
+body.xmas #side { padding-top: 2.1rem; }
+body.xmas .brand-mark { background: var(--terra); }
+body.xmas .bal-card.b { background: var(--walnut); }
+body.xmas .dv-banner b, body.xmas .dv-banner em { color: #ffe08a; }
+@media (prefers-reduced-motion: reduce) {
+  body.xmas #layout::after { animation: none; }
+}
+body.xmas #workCounter { background: rgba(23, 52, 40, 0.94); }

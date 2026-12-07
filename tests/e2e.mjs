@@ -1,78 +1,22 @@
-// 한켠 TMI 게임쇼 자동 테스트
-// 방장(TV) 1 + 참가자(휴대폰 크기) 4명을 실제 브라우저로 띄워 0~5단계를 끝까지 돌린다.
-// 실제 공개 PeerJS 서버로 연결하므로 인터넷이 필요하다.
+// "전체 게임쇼" 모드 자동 테스트 (TMI·진실거짓 포함)
+// 방장(TV) 1 + 참가자(휴대폰 크기) 4명을 실제 브라우저로 띄워
+// 입장(밸런스 답 + 소개 작성) → 게임 고르기 → 밸런스 · TMI · 진실거짓 · 캐치마인드 → 끝내기 까지 돌린다.
+// 크리스마스 파티 모드 테스트는 xmas.mjs. 실제 공개 PeerJS 서버로 연결하므로 인터넷이 필요하다.
 //   cd tests && npm install && npm test
-// 스크린샷은 ../docs/ 에 저장된다. (HEADED=1 로 실행하면 창이 보인다)
-import { chromium } from 'playwright-core';
-import http from 'node:http';
-import fs from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+// 스크린샷은 ../docs/full/ 에 저장된다. (HEADED=1 로 실행하면 창이 보인다)
+import { setup, sleep, answerBalance } from './lib.mjs';
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const DOCS = path.join(ROOT, 'docs');
-const PORT = 8765;
-const BASE = `http://localhost:${PORT}`;
-const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.png': 'image/png' };
-
+const T = await setup({ port: 8765, shots: 'docs/full' });
+const { BASE, check, step, shot, newPhone } = T;
 const NAMES = ['민지', '철수', '영희', '한켠지기'];
 const LIE_AT = [2, 0, 1, 2];
-const results = [];
-const problems = [];
-let failed = 0;
-
-function check(name, ok, detail = '') {
-  results.push({ name, ok, detail });
-  if (!ok) failed++;
-  console.log(`${ok ? '  ✓' : '  ✗'} ${name}${detail ? ` — ${detail}` : ''}`);
-}
-const step = (t) => console.log(`\n■ ${t}`);
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-
-function serve() {
-  const server = http.createServer((req, res) => {
-    const p = decodeURIComponent(new URL(req.url, BASE).pathname);
-    const file = path.join(ROOT, p === '/' ? 'index.html' : p);
-    if (!file.startsWith(ROOT) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) { res.writeHead(404); return res.end('not found'); }
-    res.writeHead(200, { 'content-type': MIME[path.extname(file)] || 'application/octet-stream', 'cache-control': 'no-store' });
-    fs.createReadStream(file).pipe(res);
-  });
-  return new Promise((r) => server.listen(PORT, () => r(server)));
-}
-
-function watch(page, label) {
-  page.on('pageerror', (e) => problems.push(`[${label}] pageerror: ${e.message}`));
-  page.on('console', (m) => {
-    if (m.type() !== 'error') return;
-    const t = m.text();
-    if (/PeerJS|peer-unavailable|Failed to load resource|ERR_/i.test(t)) return; // 재접속 시도 중 나오는 예상된 로그
-    problems.push(`[${label}] console.error: ${t}`);
-  });
-}
-
-const browser = await chromium.launch({
-  channel: 'chrome',
-  headless: !process.env.HEADED,
-  args: ['--disable-background-timer-throttling', '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', '--autoplay-policy=no-user-gesture-required', '--mute-audio'],
-});
-const server = await serve();
-fs.mkdirSync(DOCS, { recursive: true });
-
-const shot = async (page, name) => { await sleep(450); await page.screenshot({ path: path.join(DOCS, name + '.png') }); }; // 등장 애니메이션이 끝난 뒤 찍는다
-
-async function newPhone(label) {
-  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, locale: 'ko-KR' });
-  const page = await ctx.newPage();
-  watch(page, label);
-  return { ctx, page };
-}
+// 밸런스 질문 j에 대한 참가자 i의 답: 민지·철수·영희는 a, 한켠지기는 b (2번째 질문만 영희도 b)
+const PICK = (i) => (j) => (i === 3 || (i === 2 && j === 1) ? 'b' : 'a');
 
 try {
   // ───────── 0. 로비 ─────────
   step('0. 로비: 방 만들기, 입장, 소개 작성');
-  const hostCtx = await browser.newContext({ viewport: { width: 1920, height: 1080 }, locale: 'ko-KR' });
-  const host = await hostCtx.newPage();
-  watch(host, 'TV');
+  const { page: host } = await T.newHost();
   host.on('dialog', (d) => d.accept());
   await host.goto(`${BASE}/host.html?new=1`);
   await host.waitForFunction(() => window.__hankyeon && /^\d{4}$/.test(window.__hankyeon.G.code));
@@ -84,21 +28,36 @@ try {
   const code = (await G()).code;
   check('방 코드 4자리 생성', /^\d{4}$/.test(code), code);
   check('QR 코드 표시', (await host.locator('#qr svg path').getAttribute('d')).length > 500);
-  check('참가 주소에 방 코드 포함', (await host.locator('#joinUrl').textContent()).includes(`play.html?room=${code}`));
+  await host.click('[data-act="mode"][data-v="full"]');
+  check('전체 게임쇼 모드로 전환(기본은 크리스마스 파티)', (await G()).settings.mode === 'full' && (await host.locator('#lobbyTitle').textContent()) === 'TMI 게임쇼' && !(await host.evaluate(() => document.body.classList.contains('xmas'))));
+  check('참가 주소에 방 코드 포함', (await host.locator('#joinUrl').textContent()).includes(`play.html?room=${code}&t=f`));
+  const NQ = await host.evaluate(() => window.__hankyeon.balancePool().length);
+  check('전체 모드 밸런스 질문 10개', NQ === 10, `${NQ}개`);
 
   const phones = [];
   for (const [i, name] of NAMES.entries()) {
     const ph = await newPhone(name);
-    await ph.page.goto(`${BASE}/play.html?room=${code}`);
+    await ph.page.goto(`${BASE}/play.html?room=${code}&t=f`);
     await ph.page.fill('#nameInput', name);
-    if (i === 0) await shot(ph.page, '00-phone-join');
+    if (i === 0) {
+      check('전체 모드 휴대폰은 기본(한켠) 꾸밈', !(await ph.page.evaluate(() => document.body.classList.contains('xmas'))) && (await ph.page.locator('.logo').textContent()).includes('TMI 게임쇼'));
+      await shot(ph.page, '00-phone-join');
+    }
     await ph.page.click('#nameForm button');
-    await ph.page.waitForSelector('.profile', { timeout: 30000 });
+    await ph.page.waitForSelector('.balq', { timeout: 30000 });
     phones.push({ name, ...ph });
   }
   check('참가자 4명 입장', (await G()).players.length === 4);
   await host.waitForSelector('.slot.writing');
-  check('TV에 "작성 중" 표시', (await host.locator('.slot.writing').count()) === 4);
+  check('TV에 "고르는 중" 표시', (await host.locator('.slot.writing').count()) === 4 && (await host.locator('.slot.writing span').first().textContent()) === `고르는 중 0/${NQ}`);
+  // 입장 1단계: 밸런스 질문 전부 고르기 → 2단계: 소개 작성
+  await shot(phones[0].page, '00-phone-balance-pick');
+  for (const [i, ph] of phones.entries()) {
+    await answerBalance(ph.page, PICK(i));
+    await ph.page.waitForSelector('.profile', { timeout: 30000 });
+  }
+  await host.waitForFunction(() => [...document.querySelectorAll('.slot.writing span')].every((x) => x.textContent.includes('소개 쓰는 중')));
+  check('밸런스를 다 고르면 소개 작성으로(TV "소개 쓰는 중")', (await host.locator('.slot.writing').count()) === 4 && (await G()).players.every((p) => Object.keys(p.bal).length === NQ && !p.profile));
 
   // 질문 바꾸기 버튼
   {
@@ -144,22 +103,24 @@ try {
       await ph.page.fill('#nameInput', `손님${i}`);
       await ph.page.click('#nameForm button');
       extra.push(ph);
-      if (i <= 8) await ph.page.waitForSelector('.profile', { timeout: 30000 });
+      if (i <= 8) await ph.page.waitForSelector('.balq', { timeout: 30000 });
     }
     await extra[4].page.waitForSelector('.err', { timeout: 30000 });
     check('9번째 참가자는 "꽉 찼어요"로 거절', (await extra[4].page.locator('.err').textContent()).includes('꽉 찼'));
     check('TV 참가자 8/8', (await host.locator('#playerCount').textContent()) === '8/8');
     for (const ph of extra) await ph.ctx.close();
     await waitHost(() => window.__hankyeon.G.players.length === 4, null, 40000);
-    check('소개를 안 쓰고 나간 손님은 로비에서 자동 정리', (await G()).players.length === 4);
+    check('아무것도 안 하고 나간 손님은 로비에서 자동 정리', (await G()).players.length === 4);
   }
 
-  // 설정 바꾸기: 밸런스 3개, 회사 얘기 카운터 켜기
-  await host.click(`[data-act="set"][data-k="balanceCount"][data-v='3']`);
+  // 설정 바꾸기: 회사 얘기 카운터 켜기
   await host.click(`[data-act="set"][data-k="work"][data-v='true']`);
-  check('설정 변경 반영', (await G()).settings.balanceCount === 3 && (await G()).settings.work === true);
+  check('설정 변경 반영', (await G()).settings.work === true && (await host.locator('[data-k="balanceCount"]').count()) === 0);
 
+  // 점수는 게임마다 0부터 다시 센다.
   const expected = Object.fromEntries(NAMES.map((n) => [n, 0]));
+  const resetExpected = () => { for (const n of NAMES) expected[n] = 0; };
+  const pickGame = async (stage) => { await sleep(450); await host.click(`[data-act="game"][data-v="${stage}"]`); await waitPhase('intro', stage); };
   const idOf = async (name) => (await G()).players.find((p) => p.name === name).id;
   const ids = {};
   for (const n of NAMES) ids[n] = await idOf(n);
@@ -170,29 +131,33 @@ try {
     check(`${label}: 점수가 예상과 일치`, NAMES.every((n) => actual[n] === expected[n]), JSON.stringify(actual));
   };
 
-  // ───────── 1. 밸런스 게임 ─────────
-  step('1. 밸런스 게임');
+  // ───────── 1. 게임 고르기 + 밸런스 게임 ─────────
+  step('1. 게임 고르기 → 밸런스 게임');
   await host.click('#startBtn');
-  await waitPhase('intro', 'balance');
+  await waitPhase('menu');
+  {
+    const titles = await host.locator('.game-card b').allTextContents();
+    check('게임 고르기: 전체 모드는 게임 4가지', titles.join(',') === '밸런스 게임,이 TMI, 누구게?,두 개의 진실, 하나의 거짓말,캐치마인드', titles.join(' / '));
+    await shot(host, '01-tv-menu');
+  }
+  await pickGame('balance');
   await phones[0].page.waitForSelector('.stage-no');
   await shot(host, '01-tv-balance-intro');
   await shot(phones[0].page, '01-phone-balance-intro');
   await host.keyboard.press('Space'); // 스페이스바로 진행
   for (let q = 0; q < 3; q++) {
-    await waitPhase('vote', 'balance');
-    for (const ph of phones) await ph.page.waitForSelector('[data-act="vote"]:not([disabled])');
-    if (q === 0) { await shot(host, '01-tv-balance-vote'); await shot(phones[0].page, '01-phone-balance-vote'); }
-    const picks = q === 1 ? ['a', 'a', 'b'] : ['a', 'a', 'a', 'b']; // 두 번째 질문은 1명이 안 고름 → 방장이 마감
-    for (const [i, v] of picks.entries()) await phones[i].page.click(`[data-act="vote"][data-v="${v}"]`);
-    if (q === 1) {
-      await waitHost(() => Object.keys(window.__hankyeon.G.balance.list[1].votes).length === 3);
-      check('밸런스: 응답 수 표시', (await host.locator('[data-bind="count"]').textContent()) === '응답 3/4명');
-      await next();
+    await waitHost((n) => { const g = window.__hankyeon.G; return g.phase === 'show' && g.balance.idx === n; }, q);
+    if (q === 0) {
+      await phones[0].page.waitForSelector('.choice.bal.static');
+      check('밸런스: 다시 투표하지 않고 질문만 먼저 보여 줌', (await host.locator('.bal-pct').count()) === 0 && (await phones[0].page.locator('[data-act="vote"]').count()) === 0);
+      await shot(host, '01-tv-balance-question');
+      await shot(phones[0].page, '01-phone-balance-question');
     }
+    await next();
     await waitPhase('reveal', 'balance');
     const g = await G();
     const votes = Object.values(g.balance.list[q].votes);
-    check(`밸런스 Q${q + 1}: 투표 집계`, votes.filter((v) => v === 'a').length === 2 + (q !== 1) && votes.filter((v) => v === 'b').length === 1);
+    check(`밸런스 Q${q + 1}: 입장 때 고른 답 집계`, votes.filter((v) => v === 'a').length === (q === 1 ? 2 : 3) && votes.filter((v) => v === 'b').length === (q === 1 ? 2 : 1));
     if (q === 0) {
       const pcts = await host.locator('.bal-pct').allTextContents();
       check('밸런스: 비율 표시 75% / 25%', pcts.join(',') === '75%,25%', pcts.join(','));
@@ -205,11 +170,14 @@ try {
     }
     await next();
   }
-  await waitPhase('intro', 'tmi');
+  await waitHost(() => { const g = window.__hankyeon.G; return g.phase === 'show' && g.balance.idx === 3; });
+  await host.click('[data-act="skip"]'); // 3개만 하고 게임 고르기로(확인 창 자동 수락)
+  await waitPhase('menu');
   await scoresMatch('밸런스(점수 없음)');
 
   // ───────── 2. 이 TMI, 누구게? ─────────
   step('2. 이 TMI, 누구게?');
+  await pickGame('tmi');
   await shot(host, '02-tv-tmi-intro');
   await next();
   await waitPhase('vote', 'tmi');
@@ -278,11 +246,15 @@ try {
     }
     await next();
   }
-  await waitPhase('intro', 'lie');
+  await waitPhase('menu');
   await scoresMatch('TMI');
+  check('TMI가 끝나면 게임 고르기로(다음 게임이 자동으로 이어지지 않음)', (await G()).phase === 'menu' && (await G()).counts.tmi === 1);
 
   // ───────── 3. 두 개의 진실, 하나의 거짓말 ─────────
   step('3. 두 개의 진실, 하나의 거짓말');
+  resetExpected();
+  await pickGame('lie');
+  check('새 게임을 시작하면 점수는 0부터', true);
   await shot(host, '03-tv-lie-intro');
   await next();
   for (let q = 0; q < 4; q++) {
@@ -311,12 +283,12 @@ try {
       await waitHost((n) => !window.__hankyeon.G.players.find((p) => p.name === n).connected, victim.name, 40000);
       check('연결 끊김이 TV 점수판에 표시', (await host.locator('#scoreboard li.off').count()) === 1);
       const fresh = await newPhone(victim.name + '(재입장)');
-      await fresh.page.goto(`${BASE}/play.html?room=${code}`);
+      await fresh.page.goto(`${BASE}/play.html?room=${code}&t=f`);
       await fresh.page.fill('#nameInput', victim.name);
       await fresh.page.click('#nameForm button');
       await fresh.page.waitForSelector('[data-act="vote"]:not([disabled])', { timeout: 30000 });
       const top = await fresh.page.locator('#topScore').textContent();
-      check('같은 이름으로 재입장 → 점수·소개 이어받음(다시 쓰지 않음)', top.startsWith(`${before}점`) && (await G()).players.length === 4, top);
+      check('같은 이름으로 재입장 → 점수·밸런스 답·소개 이어받음(다시 쓰지 않음)', top.startsWith(`${before}점`) && (await G()).players.length === 4, top);
       victim.ctx = fresh.ctx;
       victim.page = fresh.page;
     }
@@ -346,7 +318,7 @@ try {
     }
     await next();
   }
-  await waitPhase('intro', 'draw');
+  await waitPhase('menu');
   await scoresMatch('진실·거짓');
 
   // 회사 얘기 카운터
@@ -355,7 +327,9 @@ try {
   check('회사 얘기 카운터 +1씩 증가', (await G()).players[0].work === 2);
 
   // ───────── 4. 보너스: 캐치마인드 ─────────
-  step('4. 보너스: 캐치마인드');
+  step('4. 캐치마인드');
+  resetExpected();
+  await pickGame('draw');
   await shot(host, '04-tv-draw-intro');
   await next();
   const inkOnTv = () => host.evaluate(() => {
@@ -482,63 +456,56 @@ try {
     }
     await next();
   }
-  await waitPhase('end');
+  await waitPhase('menu');
   await scoresMatch('캐치마인드');
+  check('전체 모드 제시어는 크리스마스 + 일반 묶음 모두', await host.evaluate(() => {
+    const lines = (t) => t.split('\n').map((x) => x.trim()).filter((x) => x && !x.startsWith('#'));
+    const pool = window.__hankyeon.wordPool();
+    return pool.length === lines(window.HANKYEON_WORDS_XMAS).length + lines(window.HANKYEON_WORDS).length;
+  }));
 
-  // ───────── 5. 시상 ─────────
-  step('5. 시상 화면');
+  // ───────── 5. 끝내기 ─────────
+  step('5. 끝내기(시상·순위 없음)');
   {
-    const g = await G();
-    const titles = g.awards.map((a) => a.title);
-    check('시상: TMI왕·속임수 장인·똥손상(+회사 얘기 벌칙왕)', ['오늘의 TMI왕', '속임수 장인', '오늘의 똥손상', '회사 얘기 벌칙왕'].every((t) => titles.includes(t)), titles.join(', '));
-    const tmiKing = g.awards.find((a) => a.title === '오늘의 TMI왕');
-    const worst = [...g.tmi.list].sort((x, y) => x.correct / x.total - y.correct / y.total)[0];
-    check('TMI왕 = 가장 적게 맞힌 답의 주인', tmiKing.name === g.players.find((p) => p.id === worst.pid).name, `${tmiKing.name} ${tmiKing.sub}`);
-    const poo = g.awards.find((a) => a.title === '오늘의 똥손상');
-    const worstDraw = [...g.draw.results].sort((x, y) => x.correct / x.total - y.correct / y.total)[0];
-    check('똥손상 = 맞힌 사람이 가장 적은 그림의 주인', poo.name === g.players.find((p) => p.id === worstDraw.pid).name && poo.sub === '맞힌 사람 2/3명', `${poo.name} ${poo.desc} ${poo.sub}`);
-    const rankNames = await host.locator('.rank .rank-name').allTextContents();
-    const sorted = [...g.players].sort((a, b) => b.score - a.score).map((p) => p.name);
-    check('순위표가 총점 순서', rankNames.join(',') === sorted.join(','), rankNames.map((n) => `${n}:${expected[n]}`).join(' '));
-    await phones[0].page.waitForSelector('.end .rank');
-    await sleep(2200);
-    await shot(host, '05-tv-awards');
-    await shot(phones[0].page, '05-phone-end');
+    check('게임 고르기: 네 게임 모두 "했어요" 표시', (await host.locator('.game-card.played').count()) === 4);
+    await shot(host, '05-tv-menu-played');
+    await sleep(450);
+    await host.click('[data-act="end"]');
+    await waitPhase('end');
+    await phones[0].page.waitForSelector('.end');
+    const tv = await host.locator('#dynView').textContent();
+    check('마무리 화면 "즐거웠어요!"만(순위·시상 없음)', (await host.locator('.bye h1').textContent()) === '즐거웠어요!' && (await host.locator('.rank, .award, .awards').count()) === 0 && !/\d+점|\d위/.test(tv) && (await G()).awards === undefined);
+    const ph = await phones[0].page.locator('#app').textContent();
+    check('휴대폰 마무리 화면에도 순위·점수 없음', ph.includes('즐거웠어요') && !/\d+점|\d위/.test(ph));
+    await sleep(600);
+    await shot(host, '05-tv-bye');
+    await shot(phones[0].page, '05-phone-bye');
   }
 
-  // 한 판 더: 로비로 돌아가고 점수 초기화, 참가자·소개 유지
-  await host.click('[data-act="again"]');
+  // 게임 더 하기 → 로비 → 다시 게임 고르기
+  await host.click('[data-act="menu"]');
+  await waitPhase('menu');
+  await host.click('[data-act="lobby"]');
   await waitPhase('lobby');
   {
     const g = await G();
-    check('한 판 더 → 로비, 점수 0, 참가자·소개 유지', g.players.length === 4 && g.players.every((p) => p.score === 0 && p.profile));
+    check('게임 고르기 → 로비: 참가자·밸런스 답·소개 유지', g.players.length === 4 && g.players.every((p) => p.profile && Object.keys(p.bal).length === NQ) && (await host.locator('.slot.ready').count()) === 4);
   }
-
-  // 단계 건너뛰기
+  await sleep(450);
   await host.click('#startBtn');
-  await waitPhase('intro', 'balance');
+  await waitPhase('menu');
+
+  // 안내 화면·진행 중 모두 "게임 고르기로" 돌아가기
+  await pickGame('tmi');
   await host.click('[data-act="skip"]');
-  await waitPhase('intro', 'tmi');
-  await host.click('[data-act="skip"]');
-  await waitPhase('intro', 'lie');
-  await host.click('[data-act="skip"]');
-  await waitPhase('intro', 'draw');
+  await waitPhase('menu');
+  await pickGame('draw');
   await next();
   await waitPhase('pick', 'draw');
-  await host.click('[data-act="skip"]'); // 진행 중 건너뛰기(확인 창 자동 수락)
-  await waitPhase('end');
-  check('단계별 건너뛰기(안내 화면·진행 중 모두)', true);
+  await host.click('[data-act="skip"]'); // 진행 중(확인 창 자동 수락)
+  await waitPhase('menu');
+  check('안내 화면·진행 중 모두 "게임 고르기로" 돌아가기', true);
+  await T.finish();
 } catch (err) {
-  failed++;
-  console.error('\n테스트 중단:', err);
-} finally {
-  console.log('\n──────── 결과 ────────');
-  console.log(`통과 ${results.filter((r) => r.ok).length} / 실패 ${results.filter((r) => !r.ok).length}${failed > results.filter((r) => !r.ok).length ? ' (+중단 1)' : ''}`);
-  if (problems.length) {
-    console.log(`브라우저 콘솔 오류 ${problems.length}건:`);
-    for (const p of [...new Set(problems)]) console.log('  - ' + p);
-  } else console.log('브라우저 콘솔 오류 없음');
-  await browser.close();
-  server.close();
-  process.exit(failed || problems.length ? 1 : 0);
+  await T.finish(err);
 }

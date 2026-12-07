@@ -73,3 +73,39 @@ button { font: inherit; color: inherit; cursor: pointer; }
 @keyframes pulse {
   50% { transform: scale(1.08); }
 }
+
+/* ───────── 크리스마스 꾸밈 (body.xmas) : 빨강·초록·크림 ───────── */
+body.xmas {
+  --walnut: #1f4d3a;
+  --walnut-dark: #173428;
+  --walnut-soft: #63806f;
+  --ivory: #fbf5e9;
+  --ivory-2: #f2e9d6;
+  --ivory-3: #e3d6bb;
+  --paper: #fffdf7;
+  --terra: #c0392b;
+  --terra-dark: #932a1f;
+  --terra-soft: #f7dcd6;
+  --green: #2e7d4f;
+  --green-soft: #dcecdf;
+  /* 전구 줄 한 토막(가로로 반복) */
+  --lights: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 240 40'%3E%3Cpath d='M0 5Q60 27 120 5T240 5' fill='none' stroke='%23173428' stroke-width='1.6'/%3E%3Cg fill='%23173428'%3E%3Crect x='27.5' y='12.5' width='5' height='5' rx='1'/%3E%3Crect x='57.5' y='15' width='5' height='5' rx='1'/%3E%3Crect x='87.5' y='12.5' width='5' height='5' rx='1'/%3E%3Crect x='147.5' y='12.5' width='5' height='5' rx='1'/%3E%3Crect x='177.5' y='15' width='5' height='5' rx='1'/%3E%3Crect x='207.5' y='12.5' width='5' height='5' rx='1'/%3E%3C/g%3E%3Cellipse cx='30' cy='24' rx='5' ry='7' fill='%23d8453a'/%3E%3Cellipse cx='60' cy='26.5' rx='5' ry='7' fill='%23f0b429'/%3E%3Cellipse cx='90' cy='24' rx='5' ry='7' fill='%232f9e5e'/%3E%3Cellipse cx='150' cy='24' rx='5' ry='7' fill='%23f0b429'/%3E%3Cellipse cx='180' cy='26.5' rx='5' ry='7' fill='%23d8453a'/%3E%3Cellipse cx='210' cy='24' rx='5' ry='7' fill='%232f9e5e'/%3E%3C/svg%3E");
+  /* 전구 불빛(깜빡이는 겹) */
+  --glow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 240 40'%3E%3Cg opacity='.55'%3E%3Ccircle cx='30' cy='24' r='11' fill='%23ffb3a8'/%3E%3Ccircle cx='90' cy='24' r='11' fill='%23b9ecc9'/%3E%3Ccircle cx='180' cy='26.5' r='11' fill='%23ffb3a8'/%3E%3C/g%3E%3Cg fill='%23fff' opacity='.8'%3E%3Cellipse cx='28.5' cy='22' rx='1.6' ry='2.6'/%3E%3Cellipse cx='88.5' cy='22' rx='1.6' ry='2.6'/%3E%3Cellipse cx='178.5' cy='24.5' rx='1.6' ry='2.6'/%3E%3C/g%3E%3C/svg%3E");
+}
+
+/* 눈: 내용 뒤(배경 위)에서 천천히 내린다 */
+#snow { position: fixed; inset: 0; z-index: -1; pointer-events: none; overflow: hidden; }
+body:not(.xmas) #snow { display: none; }
+#snow i {
+  position: absolute; top: -4vh;
+  width: max(4px, calc(var(--s) * 1.1vmin)); height: max(4px, calc(var(--s) * 1.1vmin));
+  border-radius: 50%; background: #fff;
+  box-shadow: 0 0 0 1px rgba(31, 77, 58, 0.08), 0 1px 4px rgba(31, 77, 58, 0.3);
+  animation: snow-fall linear infinite;
+}
+@keyframes snow-fall { to { transform: translate3d(var(--drift), 110vh, 0); } }
+@keyframes twinkle { 0%, 100% { opacity: 1; } 50% { opacity: 0.15; } }
+@media (prefers-reduced-motion: reduce) {
+  #snow { display: none; }
+}
