@@ -106,6 +106,18 @@ body:not(.xmas) #snow { display: none; }
 }
 @keyframes snow-fall { to { transform: translate3d(var(--drift), 110vh, 0); } }
 @keyframes twinkle { 0%, 100% { opacity: 1; } 50% { opacity: 0.15; } }
+/* 산타 썰매: 가끔 왼쪽에서 오른쪽으로 지나간다(그림 파일 없이 SVG + CSS).
+   #santa 는 '하늘' 칸을 꽉 채우고, 그 밖으로 나간 썰매는 잘려서 안 보인다. 누를 수 없고 아무것도 가리지 않는 자리에만 둔다. */
+#santa { --sw: 11rem; --cycle: 30s; position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+body:not(.xmas) #santa { display: none; }
+.santa-fly { position: absolute; top: 0; bottom: 0; left: calc(-1 * var(--sw)); width: calc(100% + var(--sw)); display: flex; align-items: center; animation: santa-pass var(--cycle) linear 2.5s infinite; }
+.santa-fly svg { flex: none; display: block; width: var(--sw); height: auto; overflow: visible; filter: drop-shadow(0 1px 1px rgba(23, 52, 40, 0.35)); animation: santa-bob 1.3s ease-in-out infinite alternate; }
+/* 한 바퀴(--cycle) 중 앞쪽 40% 동안 가로지르고, 나머지는 화면 밖에서 쉰다 */
+@keyframes santa-pass { 0% { transform: translateX(0); } 40%, 100% { transform: translateX(100%); } }
+@keyframes santa-bob { from { transform: translateY(-5%) rotate(-1.5deg); } to { transform: translateY(5%) rotate(1.5deg); } }
 @media (prefers-reduced-motion: reduce) {
   #snow { display: none; }
+  /* 움직임을 줄이는 설정이면 썰매는 하늘 한쪽에 멈춰 있다 */
+  .santa-fly { animation: none; transform: translateX(62%); }
+  .santa-fly svg { animation: none; }
 }

@@ -1,9 +1,9 @@
-// 크리스마스 파티 모드("솔로들의 미리 크리스마스") 자동 테스트
+// 크리스마스 파티 모드("메리 크리스마스") 자동 테스트
 // 방장(TV) 1 + 참가자(휴대폰 크기) 4명(+늦게 온 1명)을 실제 브라우저로 띄운다.
 //  - 첫 화면(이름 입력) 맨 아래 "관리자 모드" → 비밀번호 → 관리자(TV) 화면
 //  - 모드 전환, 문항 편집·저장·되돌리기(밸런스 질문, 캐치마인드 제시어)
 //  - 입장: 이름 → 내 취향 3개 → 밸런스 질문 전부 → 대기
-//  - 참가자 취향 보기(TV 공유용) → 게임 고르기 → 밸런스 게임(미리 받은 답 공개) → 캐치마인드(크리스마스 제시어만) → 끝내기
+//  - 산타 썰매(SVG) 지나가기, 참가자 취향 보기(이름을 가렸다가 공개) → 게임 고르기 → 밸런스 게임(미리 받은 답 공개) → 캐치마인드(크리스마스 제시어만) → 끝내기
 // 실제 공개 PeerJS 서버로 연결하므로 인터넷이 필요하다.   cd tests && npm install && npm test
 // 스크린샷은 ../docs/xmas/ 에 저장된다. (HEADED=1 로 실행하면 창이 보인다)
 import { setup, sleep, answerBalance, fillTastes, ADMIN_PASSWORD } from './lib.mjs';
@@ -14,6 +14,28 @@ const NAMES = ['민지', '철수', '영희', '한켠지기'];
 const TASTES = [['겨울 바다 산책', '매운 떡볶이', '90년대 발라드'], ['와인', '보드게임', '새벽 러닝'], ['고양이 영상', '뜨개질', '핫초코'], ['심야 영화', 'LP 모으기', '동네 빵집 탐방']];
 // 질문 j에 대한 참가자 i의 답: 짝수 번째 질문은 a,a,a,b / 홀수 번째 질문은 a,b,b,b
 const PICK = (i) => (j) => (i === 0 ? 'a' : i === 3 ? 'b' : j % 2 === 0 ? 'a' : 'b');
+
+// 산타 썰매: 움직임을 멈추고 한 바퀴 중 원하는 지점(0~1)으로 옮긴 뒤 그때의 위치를 돌려준다.
+const sledAt = (page, prog) => page.evaluate((prog) => {
+  const fly = document.querySelector('#santa .santa-fly');
+  if (!fly) return null;
+  const a = fly.getAnimations()[0];
+  let cycle = 0;
+  if (a) { const t = a.effect.getComputedTiming(); cycle = t.duration; a.pause(); a.currentTime = t.delay + t.duration * prog; }
+  const r = fly.querySelector('svg').getBoundingClientRect();
+  return { x: r.left, y: r.top, r: r.right, b: r.bottom, cycle };
+}, prog);
+const sledGo = (page) => page.evaluate(() => document.querySelector('#santa .santa-fly').getAnimations().forEach((a) => a.play()));
+// 지금 썰매가 있는 자리가 sels(글자·버튼)와 겹치는지, 눌림을 가로채는지
+const sledInfo = (page, sels) => page.evaluate((sels) => {
+  const box = document.querySelector('#santa');
+  const svg = box.querySelector('svg');
+  const s = svg.getBoundingClientRect();
+  const hit = (sel) => [...document.querySelectorAll(sel)].some((el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.left < s.right && r.right > s.left && r.top < s.bottom && r.bottom > s.top; });
+  const top = document.elementFromPoint(s.left + s.width / 2, s.top + s.height / 2);
+  return { display: getComputedStyle(box).display, pe: getComputedStyle(box).pointerEvents, imgs: box.querySelectorAll('img, image').length, svg: !!svg, aria: box.getAttribute('aria-hidden'), overlaps: sels.filter(hit), through: !top || !box.contains(top), vw: innerWidth };
+}, sels);
+const sledShown = (page) => page.evaluate(() => { const el = document.querySelector('#santa'); return !!el && getComputedStyle(el).display !== 'none'; });
 
 try {
   // ───────── 0. 첫 화면 → 관리자 모드(비밀번호) ─────────
@@ -29,7 +51,21 @@ try {
     });
     check('첫 화면 맨 아래에 "관리자 모드" 버튼', pos.text.includes('관리자 모드') && pos.link.top > pos.form.bottom && pos.link.bottom > pos.vh * 0.8 && pos.link.bottom <= pos.vh, `위치 ${Math.round(pos.link.top)}~${Math.round(pos.link.bottom)} / 화면 ${pos.vh}`);
     check('주소에 방 코드가 없으면 이름 아래에 방 코드 칸', (await first.page.locator('#roomInput').count()) === 1);
+    check('휴대폰 첫 화면 큰 제목 "메리 크리스마스"', (await first.page.locator('.logo b').textContent()) === '메리 크리스마스' && (await first.page.title()) === '메리 크리스마스' && !(await first.page.locator('body').innerText()).includes('솔로들의'));
+    {
+      const s0 = await sledAt(first.page, 0);
+      const s1 = await sledAt(first.page, 0.1);
+      const s3 = await sledAt(first.page, 0.4);
+      const s2 = await sledAt(first.page, 0.22); // 지나가는 중(이 상태로 스크린샷을 찍는다)
+      const si = await sledInfo(first.page, ['.logo', '#nameForm', '.fine', '.admin-link']);
+      check('휴대폰 첫 화면에 산타 썰매(그림 파일 없이 SVG)', si.svg && si.imgs === 0 && si.display === 'block' && si.aria === 'true', JSON.stringify(si));
+      check('썰매는 화면 밖 왼쪽에서 나와 오른쪽 밖으로 지나감', s0.r <= 1 && s1.x > s0.x + 20 && s2.x > s1.x && s2.x > 0 && s2.r < si.vw && s3.x >= si.vw - 1, [s0, s1, s2, s3].map((v) => Math.round(v.x)).join(' → '));
+      check('가끔 지나감(한 바퀴 20~40초)', s2.cycle >= 20000 && s2.cycle <= 40000, `${s2.cycle / 1000}초`);
+      check('썰매가 제목·입력 칸·버튼을 가리지 않고 눌림도 가로채지 않음', si.overlaps.length === 0 && si.pe === 'none' && si.through, JSON.stringify(si.overlaps));
+    }
     await shot(first.page, '00-phone-first');
+    await first.page.emulateMedia({ reducedMotion: 'reduce' });
+    check('움직임 줄이기(prefers-reduced-motion)면 썰매가 멈춤', await first.page.evaluate(() => { const f = document.querySelector('.santa-fly'); const r = f.querySelector('svg').getBoundingClientRect(); return getComputedStyle(f).animationName === 'none' && getComputedStyle(f.querySelector('svg')).animationName === 'none' && f.getAnimations().length === 0 && r.left >= 0 && r.right <= innerWidth; }));
     await first.ctx.close();
 
     const { ctx, page } = await T.newHost({ locked: true });
@@ -70,8 +106,20 @@ try {
   let code = (await G()).code;
 
   check('기본 모드가 크리스마스 파티', (await G()).settings.mode === 'xmas' && (await hasClass(host, 'xmas')));
-  check('제목 "솔로들의 미리 크리스마스"(로비·위쪽 띠)', (await host.locator('#lobbyTitle').textContent()) === '솔로들의 미리 크리스마스' && (await host.locator('#brandTitle').textContent()) === '솔로들의 미리 크리스마스');
-  check('크리스마스 모드 게임은 밸런스·캐치마인드 두 가지', (await host.locator('#stepper li').allTextContents()).map((x) => x.replace(/^./, '')).join(',') === '밸런스,캐치마인드');
+  check('제목 "메리 크리스마스"(로비·위쪽 띠·창 제목)', (await host.locator('#lobbyTitle').textContent()) === '메리 크리스마스' && (await host.locator('#brandTitle').textContent()) === '메리 크리스마스' && (await host.title()) === '한켠 메리 크리스마스 · TV 화면' && !(await host.locator('body').innerText()).includes('솔로들의'));
+  check('위쪽 띠에는 제목만(게임 이름 알약 없음)', (await host.locator('#stepper').count()) === 0 && (await host.locator('#topbar').innerText()).replace(/\s+/g, ' ').trim() === '한켠 메리 크리스마스', await host.locator('#topbar').innerText());
+  {
+    const s0 = await sledAt(host, 0);
+    const s1 = await sledAt(host, 0.1);
+    const s3 = await sledAt(host, 0.4);
+    const s2 = await sledAt(host, 0.2);
+    const si = await sledInfo(host, ['.brand', '#timer', 'button', '#lobbyTitle', '#qr']);
+    const bar = await host.evaluate(() => { const r = document.querySelector('#topbar').getBoundingClientRect(); const k = document.querySelector('#sky').getBoundingClientRect(); return { top: r.top, bottom: r.bottom, l: k.left, r: k.right }; });
+    check('TV 위쪽 띠 하늘에 산타 썰매(그림 파일 없이 SVG)', si.svg && si.imgs === 0 && si.display === 'block' && s2.y >= bar.top - 1 && s2.b <= bar.bottom + 1, JSON.stringify({ y: s2.y, b: s2.b, bar }));
+    check('TV 썰매: 제목 옆에서 나와 오른쪽 끝으로 지나감(한 바퀴 20~40초)', s0.r <= bar.l + 1 && s1.x > s0.x + 20 && s2.x > s1.x && s3.x >= bar.r - 1 && s2.cycle >= 20000 && s2.cycle <= 40000, `${[s0, s1, s2, s3].map((v) => Math.round(v.x)).join(' → ')} · ${s2.cycle / 1000}초`);
+    check('TV 썰매가 제목·버튼을 가리지 않고 눌림도 가로채지 않음', si.overlaps.length === 0 && si.pe === 'none' && si.through, JSON.stringify(si.overlaps));
+    await sledGo(host);
+  }
   check('"밸런스 질문 수" 설정 없음(질문을 전부 씀)', (await host.locator('[data-k="balanceCount"]').count()) === 0 && !(await host.locator('#settings').textContent()).includes('질문 수'));
   check('크리스마스 모드 설정에 TMI 항목 없음', (await host.locator('[data-k="tmiPer"]').count()) === 0);
   check('전구 줄·눈 꾸밈 표시', await host.evaluate(() => getComputedStyle(document.querySelector('#layout'), '::before').backgroundImage.includes('svg') && document.querySelectorAll('#snow i').length > 10 && getComputedStyle(document.querySelector('#snow')).display !== 'none'));
@@ -79,9 +127,8 @@ try {
   await host.click('[data-act="mode"][data-v="full"]');
   {
     const g = await G();
-    const steps = (await host.locator('#stepper li').allTextContents()).length;
-    check('전체 게임쇼 모드로 전환: 제목·게임 4가지·TMI 설정', g.settings.mode === 'full' && !(await hasClass(host, 'xmas')) && (await host.locator('#lobbyTitle').textContent()) === 'TMI 게임쇼' && steps === 4 && (await host.locator('[data-k="tmiPer"]').count()) > 0);
-    check('전체 모드에서는 눈 꾸밈 숨김, 참가 주소에 t=f', (await host.evaluate(() => getComputedStyle(document.querySelector('#snow')).display)) === 'none' && (await host.locator('#joinUrl').textContent()).endsWith(`play.html?room=${code}&t=f`));
+    check('전체 게임쇼 모드로 전환: 제목·TMI 설정', g.settings.mode === 'full' && !(await hasClass(host, 'xmas')) && (await host.locator('#lobbyTitle').textContent()) === 'TMI 게임쇼' && (await host.locator('#brandTitle').textContent()) === 'TMI 게임쇼' && (await host.locator('[data-k="tmiPer"]').count()) > 0);
+    check('전체 모드에서는 눈·썰매 꾸밈 숨김, 참가 주소에 t=f', (await host.evaluate(() => getComputedStyle(document.querySelector('#snow')).display)) === 'none' && !(await sledShown(host)) && (await host.locator('#joinUrl').textContent()).endsWith(`play.html?room=${code}&t=f`));
     check('전체 모드 밸런스 질문은 다른 목록(10개)', (await pool()).length === 10);
   }
   await host.click('[data-act="mode"][data-v="xmas"]');
@@ -168,7 +215,7 @@ try {
     await ph.page.goto(`${BASE}/play.html?room=${code}`);
     await ph.page.fill('#nameInput', name);
     if (i === 0) {
-      check('휴대폰 입장 화면도 크리스마스 꾸밈·제목', (await hasClass(ph.page, 'xmas')) && (await ph.page.locator('.logo').textContent()).includes('미리 크리스마스'));
+      check('휴대폰 입장 화면도 크리스마스 꾸밈·제목', (await hasClass(ph.page, 'xmas')) && (await ph.page.locator('.logo').textContent()).includes('메리 크리스마스'));
       await shot(ph.page, '00-phone-join');
     }
     await ph.page.click('#nameForm button');
@@ -235,7 +282,7 @@ try {
   for (const [i, ph] of phones.entries()) {
     await answerBalance(ph.page, PICK(i));
     await ph.page.waitForSelector('[data-act="bal-edit"]', { timeout: 30000 });
-    if (i === 1) { await sleep(300); await shot(host, '00-tv-lobby'); } // 2명 입장 완료 + 2명 고르는 중
+    if (i === 1) { await sleep(300); await sledAt(host, 0.2); await shot(host, '00-tv-lobby'); await sledGo(host); } // 2명 입장 완료 + 2명 고르는 중(썰매가 지나가는 순간)
   }
   await waitHost(() => document.querySelectorAll('.slot.ready').length === 4);
   check('취향 3개 + 밸런스 12개를 다 해야 "입장 완료"(TV 표시)', (await host.locator('.slot.ready span').first().textContent()) === '입장 완료 ✅' && (await G()).players.every((p) => Object.keys(p.bal).length === 12));
@@ -328,44 +375,129 @@ try {
   check('설정 변경 반영(회사 얘기 카운터)', (await G()).settings.work === true);
 
   // ───────── 1. 참가자 취향 보기(TV 공유용 화면) ─────────
-  step('1. 관리자: 참가자 취향 보기 화면');
+  step('1. 관리자: 참가자 취향 보기 화면(이름을 가렸다가 공개)');
   {
     check('로비에 "참가자 취향 보기" 버튼(4명 작성)', (await host.locator('#tastesBtn').textContent()).includes('참가자 취향 보기') && (await host.locator('#tastesBtn').textContent()).includes('4명 작성'));
+    // 카드 순서: 비우고 다시 만들 때마다 섞인다(입장 순서 그대로가 아니다)
+    const mix = await host.evaluate(() => {
+      const H = window.__hankyeon;
+      const keep = [...H.G.tasteOrder];
+      const seen = new Set();
+      for (let i = 0; i < 40; i++) { H.G.tasteOrder = []; seen.add(H.tasteOrder().map((p) => p.id).join(',')); }
+      H.G.tasteOrder = keep;
+      H.sync();
+      return { kinds: seen.size, keep };
+    });
+    check('카드 순서는 섞어서 정함(40번 다시 섞으면 여러 가지 순서)', mix.kinds >= 5 && mix.keep.length === 4, `${mix.kinds}가지`);
+    const players = (await G()).players;
+    const idx = Object.fromEntries(players.map((p, i) => [p.id, i])); // 참가자 id → 입장 순서
+    const order = (await G()).tasteOrder;
+    const LABELS = 'ABCD';
+    const tvCards = () => host.evaluate(() => [...document.querySelectorAll('.tt-card')].map((c) => ({ id: Number(c.dataset.id), label: c.querySelector('.tt-label').textContent, name: c.querySelector('.tt-name span').textContent, open: c.classList.contains('open'), list: [...c.querySelectorAll('li')].map((li) => li.textContent) })));
+    const phoneCards = (page) => page.evaluate(() => [...document.querySelectorAll('.tcard')].map((c) => ({ label: c.querySelector('.tcard-head i').textContent, who: c.querySelector('.tcard-head b').textContent.trim(), me: c.classList.contains('me'), open: c.classList.contains('open'), badge: !!c.querySelector('.tcard-head em'), list: [...c.querySelectorAll('li')].map((li) => li.textContent) })));
+    const noNames = async (page, sel, except = []) => { const html = await page.locator(sel).innerHTML(); return NAMES.filter((n) => !except.includes(n)).every((n) => !html.includes(n)); };
+    const me = phones[1].page; // 철수의 휴대폰
+    const mine = order.indexOf(players[1].id); // 철수 카드가 놓인 자리
+    const other = mine === 0 ? 1 : 0; // 철수가 아닌 카드 하나
+    const other2 = [0, 1, 2, 3].find((i) => i !== mine && i !== other);
+    const nameAt = (i) => NAMES[idx[order[i]]];
+
     await host.click('#tastesBtn');
     await waitPhase('tastes');
     await host.waitForSelector('.tt-card');
-    const cards = await host.evaluate(() => [...document.querySelectorAll('.tt-card')].map((c) => ({ name: c.querySelector('.tt-name').textContent, list: [...c.querySelectorAll('li')].map((li) => li.textContent) })));
-    check('참가자마다 이름 + 취향 3개가 한 화면에', cards.length === 4 && cards.every((c, i) => c.name === NAMES[i] && c.list.join('|') === TASTES[i].join('|')), cards.map((c) => `${c.name}: ${c.list.join(', ')}`).join(' / '));
+    let cards = await tvCards();
+    check('처음에는 이름 대신 "누구일까?" + 카드 글자 A·B·C·D', cards.length === 4 && cards.every((c, i) => !c.open && c.label === LABELS[i] && c.name === '누구일까?') && (await host.locator('.tt-head h1').textContent()).includes('누구일까'), cards.map((c) => `${c.label} ${c.name}`).join(' / '));
+    check('가린 동안에는 TV 화면 어디에도 이름이 없음', await noNames(host, '#dynView'));
+    check('카드는 섞어 둔 순서대로, 카드마다 그 사람의 취향 3개', cards.map((c) => c.id).join(',') === order.join(',') && cards.every((c) => c.list.join('|') === TASTES[idx[c.id]].join('|')), cards.map((c) => `${c.label}: ${c.list.join(', ')}`).join(' / '));
+    check('위쪽에 "전체 공개"·"다시 가리기" 버튼(이름 공개 0/4)', (await host.locator('.tt-count').textContent()) === '이름 공개 0/4' && (await host.locator('[data-act="tt-all"]').isEnabled()) && (await host.locator('[data-act="tt-hide"]').isDisabled()));
+    await me.waitForFunction(() => document.querySelectorAll('.tcard').length === 4);
+    let pc = await phoneCards(me);
+    check('휴대폰: TV와 같은 순서·글자로 취향만 보임(남의 이름 없음)', pc.every((c, i) => c.label === LABELS[i] && c.list.join('|') === cards[i].list.join('|') && !c.open) && (await noNames(me, '#app')), pc.map((c) => `${c.label} ${c.who}`).join(' / '));
+    check('휴대폰: 내 카드만 "나"로 표시', pc.filter((c) => c.me).length === 1 && pc[mine].me && pc[mine].who.startsWith('나') && pc[mine].list.join('|') === TASTES[1].join('|') && pc.filter((c, i) => i !== mine).every((c) => c.who === '누구일까?'));
+    check('휴대폰으로 가는 데이터에도 가린 이름은 들어 있지 않음', await me.evaluate(() => window.__play.S.q.cards.every((c) => c.name === null)));
+    await shot(host, '01-tv-tastes-hidden');
+    await shot(me, '01-phone-tastes-hidden');
+    await host.keyboard.press('Space');
+    await sleep(400);
+    check('취향 보기 화면에서는 스페이스바로 넘어가지 않음', (await G()).phase === 'tastes');
+
+    // 카드 하나 공개 → 다시 누르면 가림
+    const flips = await host.evaluate((i) => { document.querySelectorAll('.tt-card')[i].click(); return [...document.querySelectorAll('.tt-card')].map((c) => c.classList.contains('flip')); }, other);
+    cards = await tvCards();
+    check('카드를 누르면 그 카드만 이름 공개(뒤집히는 연출)', cards.filter((c) => c.open).length === 1 && cards[other].open && cards[other].name === nameAt(other) && flips.filter(Boolean).length === 1 && flips[other] && (await noNames(host, '#dynView', [nameAt(other)])) && (await host.locator('.tt-count').textContent()) === '이름 공개 1/4', `${cards[other].label} = ${cards[other].name}`);
+    await me.waitForFunction(() => document.querySelectorAll('.tcard.open').length === 1);
+    pc = await phoneCards(me);
+    check('휴대폰도 TV에서 공개된 카드만 이름이 보임', pc[other].open && pc[other].who === nameAt(other) && pc.filter((c) => c.open).length === 1 && (await noNames(me, '#app', [nameAt(other)])));
+    await host.click(`.tt-card >> nth=${other}`);
+    await waitHost(() => window.__hankyeon.G.tasteShown.length === 0);
+    await me.waitForFunction(() => document.querySelectorAll('.tcard.open').length === 0);
+    check('공개한 카드를 다시 누르면 그 카드만 다시 가림(휴대폰도)', (await tvCards()).every((c) => !c.open && c.name === '누구일까?') && (await noNames(host, '#dynView')) && (await noNames(me, '#app')));
+
+    // 일부 공개: 남의 카드 하나 + 내 카드
+    await host.click(`.tt-card >> nth=${other}`);
+    await host.click(`.tt-card >> nth=${mine}`);
+    await waitHost(() => window.__hankyeon.G.tasteShown.length === 2);
+    await me.waitForFunction(() => document.querySelectorAll('.tcard.open').length === 2);
+    cards = await tvCards();
+    pc = await phoneCards(me);
+    check('일부 공개: 누른 두 장만 이름, 나머지는 그대로 "누구일까?"', cards.filter((c) => c.open).length === 2 && cards[other].name === nameAt(other) && cards[mine].name === NAMES[1] && cards[other2].name === '누구일까?' && (await noNames(host, '#dynView', [nameAt(other), NAMES[1]])) && (await host.locator('.tt-count').textContent()) === '이름 공개 2/4');
+    check('휴대폰: 내 카드가 공개되면 내 이름 + "나" 표시', pc[mine].open && pc[mine].who === NAMES[1] && pc[mine].badge && pc[other].who === nameAt(other) && pc[other2].who === '누구일까?' && (await noNames(me, '#app', [nameAt(other), NAMES[1]])));
+    await shot(host, '01-tv-tastes-partial');
+    await shot(me, '01-phone-tastes-partial');
+
+    // 전체 공개
+    await host.click('[data-act="tt-all"]');
+    await waitHost(() => window.__hankyeon.G.tasteShown.length === 4);
+    cards = await tvCards();
+    check('"전체 공개" → 모든 카드에 이름(카드마다 그 사람의 취향)', cards.every((c) => c.open && c.name === NAMES[idx[c.id]] && c.list.join('|') === TASTES[idx[c.id]].join('|')) && (await host.locator('.tt-count').textContent()) === '이름 공개 4/4' && (await host.locator('[data-act="tt-all"]').isDisabled()) && (await host.locator('[data-act="tt-hide"]').isEnabled()), cards.map((c) => `${c.label} ${c.name}`).join(' / '));
+    await sleep(650); // 뒤집히는 연출이 끝난 뒤에 잰다
     const sizes = await host.evaluate(() => {
       const px = (el) => parseFloat(getComputedStyle(el).fontSize);
       const main = document.querySelector('#main').getBoundingClientRect();
       const inside = [...document.querySelectorAll('.tt-card')].every((c) => { const r = c.getBoundingClientRect(); return r.top >= main.top && r.bottom <= main.bottom + 1 && r.left >= main.left && r.right <= main.right + 1; });
-      return { name: Math.min(...[...document.querySelectorAll('.tt-name')].map(px)), item: Math.min(...[...document.querySelectorAll('.tt-card li span')].map(px)), inside, side: getComputedStyle(document.querySelector('#side')).display };
+      return { name: Math.min(...[...document.querySelectorAll('.tt-name span')].map(px)), item: Math.min(...[...document.querySelectorAll('.tt-card li span')].map(px)), inside, side: getComputedStyle(document.querySelector('#side')).display };
     });
     check('멀리서도 읽히는 글자 크기(1080p 기준 이름 48px↑, 취향 28px↑), 스크롤 없이 한 화면', sizes.name >= 48 && sizes.item >= 28 && sizes.inside && sizes.side === 'none', JSON.stringify(sizes));
-    await phones[1].page.waitForFunction(() => document.querySelector('#app h1') && document.querySelector('#app h1').textContent.includes('구경하는 중'));
-    check('휴대폰: "TV를 봐 주세요" + 내가 적은 취향', (await phones[1].page.locator('.my-tastes li').allTextContents()).join('|') === TASTES[1].join('|'));
+    await me.waitForFunction(() => document.querySelectorAll('.tcard.open').length === 4);
+    pc = await phoneCards(me);
+    check('휴대폰도 전체 공개(이름 4명)', pc.every((c, i) => c.who === nameAt(i)) && pc.filter((c) => c.badge).length === 1);
     await shot(host, '01-tv-tastes');
-    await shot(phones[1].page, '01-phone-tastes-show');
-    await host.keyboard.press('Space');
-    await sleep(400);
-    check('취향 보기 화면에서는 스페이스바로 넘어가지 않음', (await G()).phase === 'tastes');
+    await shot(me, '01-phone-tastes-show');
+
+    // 밸런스 답 탭은 그대로(이름 보임)
     await host.click('[data-act="tt-tab"][data-v="bal"]');
     await host.waitForSelector('.tb');
     const table = await host.evaluate(() => [...document.querySelectorAll('.tb-row:not(.tb-top)')].map((r) => [...r.querySelectorAll('.tb-c')].map((c) => c.textContent).join('')));
     const wantTable = questions.map((_, j) => votesOf(j).join('').toUpperCase());
     check('밸런스 답 표: 질문 12개 × 참가자 4명, 입장 때 고른 답 그대로', table.length === 12 && table.join(',') === wantTable.join(','), table.join(','));
-    check('밸런스 답 표 머리에 참가자 이름', (await host.locator('.tb-p').allTextContents()).join(',') === NAMES.join(','));
+    check('밸런스 답 표는 그대로: 머리에 참가자 이름(입장 순서), 공개·가리기 버튼 없음', (await host.locator('.tb-p').allTextContents()).join(',') === NAMES.join(',') && (await host.locator('[data-act="tt-all"], [data-act="tt-hide"]').count()) === 0);
     await shot(host, '01-tv-tastes-balance');
     await host.click('[data-act="tt-tab"][data-v="tastes"]');
     await host.waitForSelector('.tt-card');
+
+    // 새로고침·다시 열기: 순서와 공개 상태 유지
     await host.reload();
     await waitHost(() => window.__hankyeon && window.__hankyeon.G.phase === 'tastes');
     await waitHost(() => window.__hankyeon.G.players.filter((p) => p.connected).length === 4, null, 60000);
-    check('취향 보기 중 TV 새로고침 → 그대로 이어짐(취향 유지)', (await host.locator('.tt-card').count()) === 4 && (await G()).players.every((p) => p.tastes && p.tastes.length === 3));
+    cards = await tvCards();
+    check('취향 보기 중 TV 새로고침 → 그대로 이어짐(취향·카드 순서·공개 상태 유지)', cards.length === 4 && cards.map((c) => c.id).join(',') === order.join(',') && cards.every((c) => c.open) && (await G()).players.every((p) => p.tastes && p.tastes.length === 3));
     await host.click('[data-act="tt-close"]');
     await waitPhase('lobby');
     check('"로비로" 누르면 로비로 돌아감(참가자·답 그대로)', (await host.locator('.slot.ready').count()) === 4);
+    await phones[0].page.waitForSelector('[data-act="taste-edit"]');
+    await host.click('#tastesBtn');
+    await waitPhase('tastes');
+    await host.waitForSelector('.tt-card');
+    cards = await tvCards();
+    check('화면을 다시 열어도 같은 카드 순서(글자 A~D가 같은 사람)', cards.map((c) => c.id).join(',') === order.join(',') && cards.every((c, i) => c.label === LABELS[i]));
+
+    // 다시 가리기
+    await host.click('[data-act="tt-hide"]');
+    await waitHost(() => window.__hankyeon.G.tasteShown.length === 0);
+    await me.waitForFunction(() => document.querySelectorAll('.tcard').length === 4 && document.querySelectorAll('.tcard.open').length === 0);
+    check('"다시 가리기" → 모든 이름을 다시 가림(TV·휴대폰)', (await tvCards()).every((c) => !c.open && c.name === '누구일까?') && (await noNames(host, '#dynView')) && (await noNames(me, '#app')) && (await host.locator('.tt-count').textContent()) === '이름 공개 0/4');
+    await host.click('[data-act="tt-close"]');
+    await waitPhase('lobby');
     await phones[0].page.waitForSelector('[data-act="taste-edit"]');
   }
 
@@ -383,6 +515,7 @@ try {
     await host.keyboard.press('Space');
     await sleep(500);
     check('게임 고르기에서는 스페이스바로 넘어가지 않음', (await G()).phase === 'menu');
+    check('게임 고르기 화면에서는 썰매가 지나감(TV), 휴대폰은 첫 화면에서만', (await sledShown(host)) && !(await sledShown(phones[0].page)));
     await shot(host, '01-tv-menu');
     await shot(phones[0].page, '01-phone-menu');
     await host.click('.menu [data-act="tastes"]');
@@ -411,6 +544,7 @@ try {
       await p.waitForSelector('.choice.bal.static');
       check('그 자리에서 다시 투표하지 않음(휴대폰에 고르기 버튼 없음)', (await p.locator('[data-act="vote"], [data-act="bal"]').count()) === 0 && (await G()).deadline === null);
       check('휴대폰에는 내가 골랐던 답만 표시', (await p.locator('.choice.bal.static.picked').textContent()).includes(it.b) && (await p.locator('.choice.bal.static.picked').textContent()).includes('내가 고른 답'));
+      check('문제 화면에서는 썰매를 끔(TV·휴대폰)', !(await sledShown(host)) && !(await sledShown(p)));
       await shot(host, '02-tv-balance-question');
       await shot(p, '02-phone-balance-question');
     }
@@ -511,6 +645,7 @@ try {
     if (turn === 0) {
       check('틀린 답이 TV에 흘러감', true);
       await sleep(300);
+      check('그리는 중에는 썰매를 끔(TV·그리는 사람·맞히는 사람 휴대폰)', !(await sledShown(host)) && !(await sledShown(drawer.page)) && !(await sledShown(guessers[0].page)));
       await shot(host, '03-tv-draw-drawing');
       await shot(drawer.page, '03-phone-draw-pad');
       await shot(guessers[0].page, '03-phone-draw-guess');
@@ -593,6 +728,7 @@ try {
   await host.waitForFunction(() => document.querySelector('.menu-wait').textContent.includes('늦은이'));
   check('늦게 온 사람도 이름 → 취향 3개부터(TV에 "아직 입장 중" 표시)', (await late.page.locator('.balq').count()) === 0);
   await fillTastes(late.page, ['늦잠', '야식', '막차']);
+  check('늦게 온 사람도 취향 카드 순서에 섞여 들어감(5장)', await host.evaluate(() => { const g = window.__hankyeon.G; return g.tasteOrder.length === 5 && g.players.every((p) => g.tasteOrder.includes(p.id)); }));
   await late.page.waitForSelector('.balq', { timeout: 30000 });
   check('늦게 온 사람: 취향 다음에 밸런스 질문', (await late.page.locator('.bal-prog span').textContent()) === '1 / 12');
   await shot(host, '01-tv-menu-late');
@@ -632,10 +768,10 @@ try {
   await phones[0].page.waitForSelector('.end');
   {
     const tv = await host.locator('#dynView').textContent();
-    check('TV 마무리 화면 "즐거웠어요!"', (await host.locator('.bye h1').textContent()) === '즐거웠어요!' && tv.includes('메리 미리 크리스마스'));
+    check('TV 마무리 화면 "즐거웠어요!"', (await host.locator('.bye h1').textContent()) === '즐거웠어요!' && tv.includes('메리 크리스마스') && !tv.includes('미리'));
     check('순위·시상·점수 화면 없음(TV)', (await host.locator('.rank, .award, .awards, .rank-score').count()) === 0 && !/\d+점|\d위|상$/.test(tv));
     const ph = await phones[0].page.locator('#app').textContent();
-    check('휴대폰도 "즐거웠어요!"만(순위·점수 없음)', ph.includes('즐거웠어요') && !/\d+점|\d위/.test(ph) && (await phones[0].page.locator('.rank').count()) === 0);
+    check('휴대폰도 "즐거웠어요!"·"메리 크리스마스"만(순위·점수 없음)', ph.includes('즐거웠어요') && ph.includes('메리 크리스마스') && !ph.includes('미리') && !/\d+점|\d위/.test(ph) && (await phones[0].page.locator('.rank').count()) === 0);
     await sleep(600);
     await shot(host, '04-tv-bye');
     await shot(phones[0].page, '04-phone-bye');

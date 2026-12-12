@@ -78,7 +78,7 @@ const overflow = () => set(() => {
   const ed = document.querySelector('#editor');
   if (!ed.hidden) inside(document.documentElement, '.ed-box, .ed-box *', 'editor ');
   // 글자가 잘린 이름·제목이 있는지(말줄임 허용 요소는 제외)
-  for (const el of document.querySelectorAll('.game-card b, .bal-card p, .q-title, .lobby-title, .menu-head h1, .bye h1, .tt-head h1, .tt-name, .tb-p')) {
+  for (const el of document.querySelectorAll('.game-card b, .bal-card p, .q-title, .lobby-title, .menu-head h1, .bye h1, .tt-head h1, .tt-name span, .tb-p')) {
     if (el.getBoundingClientRect().width && el.scrollWidth > el.clientWidth + 2) out.push('잘림 ' + el.className);
   }
   // 취향 카드·밸런스 답 표: 글자가 제 칸 밖으로 나가거나 잘리지 않는지
@@ -114,22 +114,33 @@ await scene('xmas-editor-error');
 await page.click('[data-act="ed-tab"][data-v="words"]');
 await scene('xmas-editor-words');
 await set(() => { document.querySelector('#editor').hidden = true; });
-// 참가자 취향 보기: 8명(한 명은 쓰는 중), 밸런스 답 표, 6명·4명일 때
-await scene('xmas-tastes-8', (G) => { G.phase = 'tastes'; G.stage = null; G.show = { from: 'lobby', tab: 'tastes' }; }, '08-tv-tastes-8p');
+// 참가자 취향 보기: 8명(한 명은 쓰는 중). 이름을 가린 상태 → 일부 공개 → 전체 공개, 밸런스 답 표, 6명·4명일 때
+await scene('xmas-tastes-8-hidden', (G) => { G.phase = 'tastes'; G.stage = null; G.show = { from: 'lobby', tab: 'tastes' }; G.tasteShown = []; }, '08-tv-tastes-8p-hidden');
+{
+  const info = await set(() => ({ cards: document.querySelectorAll('.tt-card.closed').length, labels: [...document.querySelectorAll('.tt-label')].map((el) => el.textContent).join(''), names: window.__hankyeon.G.players.filter((p) => document.querySelector('#dynView').innerHTML.includes(p.name)).length }));
+  const ok = info.cards === 8 && info.labels === 'ABCDEFGH' && info.names === 0;
+  if (!ok) bad++;
+  console.log(`${tag} 취향 8명 가린 상태: 카드 ${info.cards}장(${info.labels}), 화면에 보이는 이름 ${info.names}개 ${ok ? 'OK' : '확인 필요'}`);
+}
+// 일부 공개(B·E·G). 이름이 가장 긴 경우(8자)도 한 장 넣어 본다
+await scene('xmas-tastes-8-partial', (G) => { G._name = G.players[4].name; G.players[4].name = '크리스마스이브밤'; G.tasteShown = [1, 4, 6].map((i) => G.tasteOrder[i]); }, '08-tv-tastes-8p-partial');
+await scene('xmas-tastes-8', (G) => { G.tasteShown = G.players.map((p) => p.id); }, '08-tv-tastes-8p');
 {
   const info = await set(() => {
     const px = (el) => parseFloat(getComputedStyle(el).fontSize);
     const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
-    return { cards: document.querySelectorAll('.tt-card').length, name: Math.min(...[...document.querySelectorAll('.tt-name')].map(px)) / rem, item: Math.min(...[...document.querySelectorAll('.tt-card li span')].map(px)) / rem, scroll: document.documentElement.scrollHeight > innerHeight + 1 };
+    const min = (sel) => Math.min(...[...document.querySelectorAll(sel)].map(px)) / rem;
+    return { cards: document.querySelectorAll('.tt-card.open').length, name: min('.tt-name:not(.long) span'), long: min('.tt-name.long span'), item: min('.tt-card li span'), scroll: document.documentElement.scrollHeight > innerHeight + 1 };
   });
-  const ok = info.cards === 8 && info.name >= 2 && info.item >= 1.19 && !info.scroll; // 1080p에서 이름 48px, 취향 28px 이상
+  const ok = info.cards === 8 && info.name >= 2 && info.long >= 1.79 && info.item >= 1.19 && !info.scroll; // 1080p에서 이름 48px(8자 이름은 43px), 취향 28px 이상
   if (!ok) bad++;
-  console.log(`${tag} 취향 8명 한 화면: 카드 ${info.cards}개, 이름 ${info.name.toFixed(2)}rem, 취향 ${info.item.toFixed(2)}rem 이상 ${ok ? 'OK' : '확인 필요'}`);
+  console.log(`${tag} 취향 8명 전체 공개 한 화면: 카드 ${info.cards}장, 이름 ${info.name.toFixed(2)}rem(8자 이름 ${info.long.toFixed(2)}rem), 취향 ${info.item.toFixed(2)}rem 이상 ${ok ? 'OK' : '확인 필요'}`);
 }
+await set(() => { const G = window.__hankyeon.G; G.players[4].name = G._name; delete G._name; });
 await scene('xmas-tastes-bal-8', (G) => { G.show.tab = 'bal'; }, '08-tv-tastes-balance-8p');
-await scene('xmas-tastes-6', (G) => { G.show.tab = 'tastes'; G._all = G.players; G.players = G._all.slice(0, 6); });
-await scene('xmas-tastes-4', (G) => { G.players = G._all.slice(0, 4); });
-await scene('xmas-tastes-menu', (G) => { G.players = G._all; delete G._all; G.show.from = 'menu'; });
+await scene('xmas-tastes-6', (G) => { G.show.tab = 'tastes'; G._all = G.players; G.players = G._all.slice(0, 6); G.tasteShown = [1, 3]; });
+await scene('xmas-tastes-4', (G) => { G.players = G._all.slice(0, 4); G.tasteShown = [2]; });
+await scene('xmas-tastes-menu', (G) => { G.players = G._all; delete G._all; G.show.from = 'menu'; G.tasteShown = []; });
 await scene('xmas-menu', (G) => { G.phase = 'menu'; G.stage = null; G.played = true; G.round = 2; G.counts = { balance: 1, draw: 1 }; G.balShown = ['레드 와인|화이트 와인']; });
 await scene('xmas-intro', (G) => { G.phase = 'intro'; G.stage = 'draw'; G.round = 3; });
 await scene('xmas-balance-show', (G) => { G.stage = 'balance'; G.phase = 'show'; G.balance = { idx: 0, base: 4, total: 12, list: [{ a: '크리스마스 영화는 나 홀로 집에', b: '크리스마스 영화는 해리 포터', votes: {} }] }; });

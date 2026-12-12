@@ -1,7 +1,7 @@
 // 한켠 게임쇼 · 참가자(휴대폰) 화면
 // 방장(TV)이 보내 주는 상태(state)에 맞춰 화면을 그리고, 누른 것을 방장에게 보낸다.
 // 입장 순서(고정): 이름 → 내 취향 3개 → 밸런스 질문 전부 → (전체 모드만 소개) → 대기 → 게임
-import { $, $$, esc, parseLines, cleanText, shuffle, peerId, newPeer, keepAwake, letItSnow } from './common.js';
+import { $, $$, esc, parseLines, cleanText, shuffle, peerId, newPeer, keepAwake, letItSnow, flySanta } from './common.js';
 import { Board, COLORS, COLOR_NAMES, ERASER, SIZE } from './board.js';
 
 const TMI_POOL = parseLines(window.HANKYEON_TMI);
@@ -303,7 +303,7 @@ function renderNet() {
 }
 
 const hero = (inner) => `<div class="hero">${isXmas()
-  ? '<div class="logo xmas"><span>한켠</span><b>솔로들의<br>미리 크리스마스</b></div>'
+  ? '<div class="logo xmas"><span>한켠</span><b>메리 크리스마스</b></div>'
   : '<div class="logo"><span>한켠</span> TMI 게임쇼</div>'}${inner}</div>`;
 const tv = '<p class="tv-hint">📺 TV 화면을 봐 주세요</p>';
 
@@ -353,7 +353,7 @@ function viewTastes() {
       <div class="taste-field"><i>${i + 1}</i>
         <input class="text-input" data-taste="${i}" maxlength="${TASTE_MAX}" autocomplete="off" autocapitalize="off" enterkeyhint="${i < 2 ? 'next' : 'done'}" placeholder="예) ${esc(TASTE.examples[i] || '')}" aria-label="취향 ${i + 1}" value="${esc(tasteDraft.list[i])}">
       </div>`).join('')}
-      <p class="guide">📺 적은 취향은 이따가 <b>이름과 함께 TV에</b> 보여요. (한 칸에 ${TASTE_MAX}자까지)</p>
+      <p class="guide">📺 적은 취향은 이따가 TV에 보여요. <b>누구 취향인지 맞혀 볼 거예요!</b> (한 칸에 ${TASTE_MAX}자까지)</p>
       <button id="tasteGo" class="btn btn-primary btn-block" ${n === 3 ? '' : 'disabled'}>${tasteLabel(n, has)}</button>
     </form>
     ${has ? '<button class="btn btn-ghost btn-block" data-act="taste-cancel">고치지 않고 돌아가기</button>' : ''}
@@ -364,12 +364,21 @@ const tasteLabel = (n, has) => (n < 3 ? `3개 중 ${n}개 썼어요` : has ? '�
 /** 관리자가 TV에 "참가자 취향 보기"를 띄운 동안 */
 function viewTastesShow() {
   return `<div class="center">
-    <div class="big-emoji">🎁</div>
-    <h1>서로의 취향<br>구경하는 중</h1>
-    <p class="sub">TV에 모두의 취향이 떠 있어요.</p>
+    <h1>🎁 누구의 취향일까?</h1>
+    <p class="sub">TV에서 이름이 공개되면 여기에도 보여요.</p>
     ${tv}
-    <div class="card"><div class="card-label">내가 적은 취향</div><ol class="my-tastes">${(S.you.tastes || []).map((t) => `<li>${esc(t)}</li>`).join('')}</ol></div>
+    <div class="tcards" data-bind="tcards"></div>
   </div>`;
+}
+/** 취향 카드들. 이름은 TV에서 공개된 카드만 온다(가린 카드의 이름은 휴대폰에 오지 않는다). 내 카드는 '나'. */
+function tasteCards(cards) {
+  return (cards || []).map((c) => {
+    const who = c.name ? esc(c.name) : c.me ? '나 <small>아직 비밀 🤫</small>' : '<span class="who">누구일까?</span>';
+    return `<div class="tcard ${c.me ? 'me' : ''} ${c.name ? 'open' : 'closed'}">
+      <div class="tcard-head"><i>${esc(c.label)}</i><b>${who}</b>${c.me && c.name ? '<em>나</em>' : ''}</div>
+      ${c.tastes ? `<ol>${c.tastes.map((t) => `<li>${esc(t)}</li>`).join('')}</ol>` : '<p class="tcard-wait">취향 쓰는 중 ✍️</p>'}
+    </div>`;
+  }).join('');
 }
 
 /** 입장: 밸런스 질문을 하나씩 전부 고른다(건너뛰기 없음). */
@@ -601,7 +610,7 @@ function viewEnd() {
   return `<div class="center end">
     <div class="big-emoji">${isXmas() ? '🎄' : '👋'}</div>
     <h1>즐거웠어요!</h1>
-    <p class="sub">${isXmas() ? '메리 미리 크리스마스 🎁<br>오늘 함께해 주셔서 고마워요.' : '오늘 함께해 주셔서 고마워요.<br>한켠에서 또 만나요 🤎'}</p>
+    <p class="sub">${isXmas() ? '메리 크리스마스 🎁<br>오늘 함께해 주셔서 고마워요.' : '오늘 함께해 주셔서 고마워요.<br>한켠에서 또 만나요 🤎'}</p>
   </div>`;
 }
 
@@ -623,7 +632,7 @@ function currentView() {
   switch (S.phase) {
     case 'lobby': return ['lobby:' + S.mode, viewLobby];
     case 'menu': return ['menu', viewMenu];
-    case 'tastes': return ['tastesShow:' + (S.you.tastes || []).join('|'), viewTastesShow];
+    case 'tastes': return ['tastesShow', viewTastesShow];
     case 'intro': return ['intro:' + S.stage + q.no, viewIntro];
     case 'resume': return ['resume', viewResume];
     case 'show': return [['show', q.n, q.my].join(':'), viewShow];
@@ -638,7 +647,7 @@ function currentView() {
 
 function render() {
   document.body.classList.toggle('xmas', isXmas());
-  const title = isXmas() ? '솔로들의 미리 크리스마스' : '한켠 TMI 게임쇼';
+  const title = isXmas() ? '메리 크리스마스' : '한켠 TMI 게임쇼';
   if (document.title !== title) {
     document.title = title;
     const tc = $('meta[name="theme-color"]');
@@ -649,6 +658,7 @@ function render() {
     // 화면 종류가 바뀔 때만 통째로 새로 그린다(입력 중인 글자나 그림이 지워지지 않게).
     if (unmount) { unmount(); unmount = null; }
     viewKey = key;
+    document.body.dataset.view = key.split(':')[0]; // 화면 종류(꾸밈을 화면별로 켜고 끄는 데 쓴다)
     app.innerHTML = build();
     app.scrollTop = 0;
     window.scrollTo(0, 0);
@@ -672,6 +682,7 @@ function update() {
   if (!S) return;
   const q = S.q || {};
   const set = (name, fn) => { const el = $(`[data-bind="${name}"]`, app); if (el) fn(el); };
+  set('tcards', (el) => { const html = tasteCards(q.cards); if (el.dataset.html !== html) { el.dataset.html = html; el.innerHTML = html; } });
   set('players', (el) => { el.innerHTML = S.players.map((p) => `<span class="chip ${p.done ? 'on' : ''} ${p.on ? '' : 'dim'}">${esc(p.name)}${p.done ? ' ✓' : ' ✍️'}</span>`).join(''); });
   set('hint', (el) => { el.innerHTML = hintBoxes(q.hint) + (q.hintOn ? '<small>초성 힌트!</small>' : ''); });
   set('ncorrect', (el) => { el.textContent = q.nCorrect ? `✅ ${q.nCorrect}명 정답 ` : ''; });
@@ -969,5 +980,6 @@ if (room && me.room === room && me.name) {
   connect();
 }
 letItSnow(14);
+flySanta(document.body);
 render();
 window.__play = { get S() { return S; }, get online() { return online; } };

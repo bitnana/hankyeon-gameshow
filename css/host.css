@@ -24,14 +24,11 @@ body.tv {
 }
 .brand { font-family: var(--font-title); font-size: 1.7rem; white-space: nowrap; }
 .brand-mark { background: var(--terra); color: #fff; padding: 0.1em 0.45em; border-radius: 0.4em; margin-right: 0.2em; }
-#stepper { list-style: none; display: flex; gap: 0.5rem; margin: 0 auto; padding: 0; font-size: 1rem; }
-#stepper li { display: flex; align-items: center; gap: 0.4em; padding: 0.3em 0.9em 0.3em 0.35em; transition: background 0.2s ease; border-radius: 999px; background: rgba(246, 239, 228, 0.12); color: rgba(246, 239, 228, 0.6); white-space: nowrap; }
-#stepper li i { font-style: normal; width: 1.5em; height: 1.5em; border-radius: 50%; display: grid; place-items: center; background: rgba(246, 239, 228, 0.18); font-size: 0.85em; }
-#stepper li.on { background: var(--ivory); color: var(--walnut-dark); font-weight: 700; }
-#stepper li.on i { background: var(--terra); color: #fff; }
-#stepper li.done { color: rgba(246, 239, 228, 0.85); }
-#stepper li.done i { background: var(--green); color: #fff; }
-body[data-phase='lobby'] #stepper li { color: rgba(246, 239, 228, 0.8); }
+/* 제목과 타이머 사이: 산타 썰매가 지나가는 하늘(글자·버튼이 없는 자리) */
+#sky { flex: 1; align-self: stretch; min-width: 0; position: relative; }
+#sky #santa { --sw: 11.5rem; --cycle: 30s; }
+/* 문제·그림 화면에서는 썰매를 끈다 */
+body[data-phase='show'] #santa, body[data-phase='vote'] #santa, body[data-phase='reveal'] #santa, body[data-phase='pick'] #santa, body[data-phase='drawing'] #santa { display: none; }
 #timer { min-width: 4.4rem; height: 3.2rem; padding: 0 0.8rem; border-radius: 999px; background: var(--ivory); color: var(--walnut-dark); display: grid; place-items: center; font-family: var(--font-title); font-size: 2.2rem; }
 #timer.hurry { background: var(--terra); color: #fff; animation: pulse 1s infinite; }
 #timerbar { height: 0.4rem; flex: none; background: var(--ivory-3); }
@@ -329,7 +326,20 @@ body.has-work #main { padding-bottom: 4.6rem; }
 .tt-grid.n4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .tt-card { min-width: 0; min-height: 0; overflow: hidden; background: var(--paper); border-radius: 1.4rem; border-top: 0.55rem solid var(--terra); padding: 0.75rem 1.1rem 0.95rem; display: flex; flex-direction: column; gap: 0.5rem; box-shadow: 0 0.4rem 1.1rem rgba(88, 69, 54, 0.13); }
 .tt-card.alt { border-top-color: var(--walnut); }
-.tt-name { flex: none; font-family: var(--font-title); font-size: 2.1rem; line-height: 1.15; color: var(--walnut-dark); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tt-card { cursor: pointer; user-select: none; }
+.tt-card.open { border-top-color: var(--green); }
+.tt-card.flip { animation: tt-flip 0.5s ease both; }
+@keyframes tt-flip { from { transform: perspective(60rem) rotateY(90deg); } to { transform: perspective(60rem) rotateY(0); } }
+.tt-name { flex: none; min-width: 0; display: flex; align-items: center; gap: 0.55rem; font-family: var(--font-title); font-size: 2.1rem; line-height: 1.15; color: var(--walnut-dark); }
+.tt-name span { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tt-label { flex: none; font-style: normal; width: 1.3em; height: 1.3em; border-radius: 50%; background: var(--terra); color: #fff; display: grid; place-items: center; font-size: 0.82em; line-height: 1; }
+.tt-card.alt .tt-label { background: var(--walnut); }
+.tt-card.open .tt-label { background: var(--green); font-size: 0.68em; }
+.tt-who { font-family: var(--font-serif); font-weight: 700; font-size: 0.72em; color: var(--walnut-soft); }
+.tt-name { min-height: 1.2em; }
+.tt-grid.n8 .tt-name.long span { font-size: 0.86em; }
+.tt-all, .tt-hide { flex: none; font-size: 1.05rem; padding: 0.5em 1.1em; white-space: nowrap; }
+.tt-all { background: var(--green); color: #fff; box-shadow: 0 0.2em 0 var(--walnut-dark); }
 .tt-card ol { flex: 1; min-height: 0; list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; justify-content: center; gap: 0.4rem; counter-reset: taste; }
 .tt-card li { flex: 1; min-height: 0; max-height: 4.4rem; display: flex; align-items: center; gap: 0.6rem; background: var(--ivory-2); border-radius: 0.8rem; padding: 0.1rem 0.7rem; counter-increment: taste; }
 .tt-card li::before { content: counter(taste); flex: none; width: 1.7rem; height: 1.7rem; border-radius: 50%; background: var(--terra); color: #fff; display: grid; place-items: center; font-family: var(--font-title); font-size: 1.05rem; }
@@ -407,5 +417,6 @@ body.xmas .bal-card.b { background: var(--walnut); }
 body.xmas .dv-banner b, body.xmas .dv-banner em { color: #ffe08a; }
 @media (prefers-reduced-motion: reduce) {
   body.xmas #layout::after { animation: none; }
+  .tt-card.flip { animation: none; }
 }
 body.xmas #workCounter { background: rgba(23, 52, 40, 0.94); }

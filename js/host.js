@@ -6,7 +6,7 @@
 // 이 파일은 관리자 비밀번호를 통과한 뒤에 gate.js가 불러온다.
 import {
   CONFIG, $, $$, esc, parseBalance, checkBalanceText, checkWordsText, WORD_MAX, cleanText, normalize, chosung, maskWord,
-  editDistance, shuffle, peerId, newPeer, keepAwake, letItSnow,
+  editDistance, shuffle, peerId, newPeer, keepAwake, letItSnow, flySanta,
 } from './common.js';
 import { Board, COLORS, ERASER, SIZE } from './board.js';
 
@@ -28,7 +28,7 @@ const EDITS = {
 };
 const SAVE_MAX_AGE = 6 * 60 * 60 * 1000;
 const MODES = {
-  xmas: { label: '🎄 크리스마스 파티', title: '솔로들의 미리 크리스마스', stages: ['balance', 'draw'] },
+  xmas: { label: '🎄 크리스마스 파티', title: '메리 크리스마스', stages: ['balance', 'draw'] },
   full: { label: '전체 게임쇼', title: 'TMI 게임쇼', stages: ['balance', 'tmi', 'lie', 'draw'] },
 };
 const META = {
@@ -95,6 +95,8 @@ function freshState(code) {
     balShown: [], // TV에 이미 공개한 밸런스 질문
     usedWords: [],
     show: null, // 취향 보기 화면: { from: 'lobby'|'menu', tab: 'tastes'|'bal' }
+    tasteOrder: [], // 취향 카드 순서(참가자 id를 섞은 순서). 화면을 다시 열어도 그대로다
+    tasteShown: [], // 이름을 공개한 카드(참가자 id)
     resumeFrom: null, played: false,
   };
 }
@@ -747,6 +749,46 @@ function openTastes() {
   sync();
 }
 
+const cardLabel = (i) => String.fromCharCode(65 + i); // A, B, C …
+
+/**
+ * 취향 카드 순서. 입장 순서로 누구인지 짐작하지 못하게 섞어 두고, 한 번 정한 자리는 바꾸지 않는다.
+ * 새로 온 사람은 아무 자리에나 끼워 넣는다(취향 보기 화면이 떠 있는 동안에는 보던 카드가 움직이지 않게 맨 뒤에 붙인다).
+ */
+function tasteOrder() {
+  const ids = new Set(G.players.map((p) => p.id));
+  G.tasteOrder = (G.tasteOrder || []).filter((id) => ids.has(id));
+  G.tasteShown = (G.tasteShown || []).filter((id) => ids.has(id));
+  for (const p of G.players) {
+    if (G.tasteOrder.includes(p.id)) continue;
+    if (G.phase === 'tastes') G.tasteOrder.push(p.id);
+    else G.tasteOrder.splice(Math.floor(Math.random() * (G.tasteOrder.length + 1)), 0, p.id);
+  }
+  return G.tasteOrder.map(P);
+}
+
+let ttFlip = new Set(); // 방금 뒤집힌 카드(연출용. 한 번 그리면 비운다)
+
+/** 카드 하나의 이름을 공개한다. 다시 누르면 도로 가린다. */
+function toggleTaste(id) {
+  if (G.phase !== 'tastes' || !P(id)) return;
+  const i = G.tasteShown.indexOf(id);
+  if (i >= 0) G.tasteShown.splice(i, 1);
+  else { G.tasteShown.push(id); sfx.ok(); }
+  ttFlip = new Set([id]);
+  sync();
+}
+
+/** 전체 공개(all = true) / 다시 가리기(all = false) */
+function revealTastes(all) {
+  if (G.phase !== 'tastes') return;
+  const was = new Set(G.tasteShown);
+  ttFlip = new Set(G.players.filter((p) => was.has(p.id) !== all).map((p) => p.id));
+  G.tasteShown = all ? G.players.map((p) => p.id) : [];
+  if (all && ttFlip.size) sfx.reveal();
+  sync();
+}
+
 function closeTastes() {
   if (G.phase !== 'tastes') return;
   G.phase = G.show && G.show.from === 'menu' ? 'menu' : 'lobby';
@@ -817,6 +859,11 @@ function itemFor(p) {
   const name = (id) => (P(id) ? P(id).name : '?');
   if (ph === 'intro') { const m = meta(st); return { title: m.title, emoji: m.emoji, no: G.round, desc: m.desc }; }
   if (ph === 'menu' || ph === 'end') return {};
+  if (ph === 'tastes') {
+    // 휴대폰에도 TV와 같은 카드 순서·공개 상태로 보낸다. 공개하지 않은 카드의 이름은 아예 보내지 않는다.
+    const shown = new Set(G.tasteShown);
+    return { cards: tasteOrder().map((x, i) => ({ label: cardLabel(i), tastes: x.tastes || null, name: shown.has(x.id) ? x.name : null, me: x.id === p.id })) };
+  }
   if (st === 'draw' && G.draw && G.draw.turn && ['pick', 'drawing', 'reveal'].includes(ph)) {
     const t = G.draw.turn;
     const isDrawer = t.drawer === p.id;
@@ -902,6 +949,7 @@ function stateFor(p) {
 
 /** 상태가 바뀔 때마다 부른다: 저장 → TV 다시 그리기 → 참가자에게 전송 */
 function sync() {
+  tasteOrder();
   save();
   render();
   for (const p of G.players) if (p.connected) send(p, stateFor(p));
@@ -1005,13 +1053,6 @@ function renderLobby() {
     ? '2명 이상 들어오면 시작할 수 있어요. (3명 이상을 추천해요)'
     : busy ? `아직 ${busy}명이 입장하는 중이에요. 다 끝난 뒤에 시작하는 걸 추천해요. (늦게 온 사람은 중간 합류 가능)`
       : `${on.length}명 모두 준비 완료! 다 모였으면 시작해 주세요.`;
-}
-
-function renderStepper() {
-  $('#stepper').innerHTML = stages().map((s) => {
-    const cur = G.stage === s;
-    return `<li class="${cur ? 'on' : G.counts[s] ? 'done' : ''}"><i>${cur ? '▶' : G.counts[s] ? '✓' : '·'}</i>${META[s].short}</li>`;
-  }).join('');
 }
 
 function renderScoreboard() {
@@ -1171,16 +1212,22 @@ function viewLie(reveal) {
 
 /**
  * 참가자 취향 보기: 노트북 화면을 TV로 공유해 다 같이 보는 화면.
- * 이름 + 취향 3개를 8명까지 한 화면에 크게 보여 준다. 탭을 바꾸면 밸런스 답 표를 본다.
+ * 취향 3개를 보고 누구인지 맞히는 놀이: 카드는 섞은 순서로, 이름은 "누구일까? A"처럼 가려서 보여 준다.
+ * 카드를 누르면 그 카드만 이름이 공개되고(다시 누르면 가림), 위쪽 버튼으로 전체 공개·다시 가리기를 한다.
+ * 탭을 바꾸면 밸런스 답 표를 본다(표에는 이름이 그대로 보인다).
  */
 function viewTastes() {
   const tab = G.show && G.show.tab === 'bal' ? 'bal' : 'tastes';
-  const ps = G.players;
-  const done = ps.filter((p) => p.tastes).length;
+  const ps = tasteOrder();
+  const shown = new Set(G.tasteShown);
+  const nOpen = ps.filter((p) => shown.has(p.id)).length;
+  const allOpen = ps.length > 0 && nOpen === ps.length;
   const head = `<div class="tt-head">
-      <h1>${tab === 'bal' ? '⚖️ 우리의 밸런스 답' : '🎁 우리의 취향'}</h1>
-      <span class="tt-count">${tab === 'bal' ? `질문 ${balancePool().length}개` : `${done}/${ps.length}명 작성`}</span>
+      <h1>${tab === 'bal' ? '⚖️ 우리의 밸런스 답' : allOpen ? '🎁 우리의 취향' : '🎁 누구일까?'}</h1>
+      <span class="tt-count">${tab === 'bal' ? `질문 ${balancePool().length}개` : `이름 공개 ${nOpen}/${ps.length}`}</span>
       <span class="tt-gap"></span>
+      ${tab === 'tastes' ? `<button class="btn tt-all" data-act="tt-all" ${allOpen || !ps.length ? 'disabled' : ''}>전체 공개</button>
+      <button class="btn btn-ghost tt-hide" data-act="tt-hide" ${nOpen ? '' : 'disabled'}>다시 가리기</button>` : ''}
       <span class="seg tt-tabs">
         <button class="${tab === 'tastes' ? 'on' : ''}" data-act="tt-tab" data-v="tastes">취향 3개</button>
         <button class="${tab === 'bal' ? 'on' : ''}" data-act="tt-tab" data-v="bal">밸런스 답</button>
@@ -1192,13 +1239,18 @@ function viewTastes() {
   if (tab === 'bal') return head + viewBalTable();
   const n = ps.length;
   const cols = n <= 4 ? 2 : n <= 6 ? 3 : 4;
-  return `${head}<div class="tt-grid n${cols * 2}">${ps.map((p, i) => `
-    <div class="tt-card ${(i + Math.floor(i / cols)) % 2 ? 'alt' : ''} ${p.tastes ? '' : 'wait'}">
-      <div class="tt-name">${esc(p.name)}</div>
+  return `${head}<div class="tt-grid n${cols * 2}">${ps.map((p, i) => {
+    const open = shown.has(p.id);
+    const cls = [(i + Math.floor(i / cols)) % 2 ? 'alt' : '', p.tastes ? '' : 'wait', open ? 'open' : 'closed', ttFlip.has(p.id) ? 'flip' : ''].join(' ');
+    // 가린 카드에는 이름을 아예 넣지 않는다(화면 어디에도 남지 않게).
+    return `
+    <div class="tt-card ${cls}" role="button" data-act="tt-card" data-id="${p.id}" title="${open ? '누르면 이름을 다시 가려요' : '누르면 이름을 공개해요'}">
+      <div class="tt-name ${open && [...p.name].length >= 8 ? 'long' : ''}"><i class="tt-label">${cardLabel(i)}</i>${open ? `<span>${esc(p.name)}</span>` : '<span class="tt-who">누구일까?</span>'}</div>
       ${p.tastes
     ? `<ol>${p.tastes.map((t) => `<li class="${sizeClass(t, [[6, 'xl'], [8, 'lg'], [99, 'md']])}"><span>${esc(t)}</span></li>`).join('')}</ol>`
     : '<p class="tt-wait">취향 쓰는 중 ✍️</p>'}
-    </div>`).join('')}</div>`;
+    </div>`;
+  }).join('')}</div>`;
 }
 
 /** 밸런스 답 표: 질문(세로) × 참가자(가로). 게임 전에 열면 답이 미리 보이니 탭 이름으로만 들어간다. */
@@ -1220,7 +1272,7 @@ function viewEnd() {
   return `<div class="bye">
     <div class="bye-emoji">${isXmas() ? '🎄' : '👋'}</div>
     <h1>즐거웠어요!</h1>
-    <p class="bye-sub">${isXmas() ? '메리 미리 크리스마스 🎁<br>오늘 함께해 주셔서 고마워요.' : '오늘 함께해 주셔서 고마워요.<br>한켠에서 또 만나요.'}</p>
+    <p class="bye-sub">${isXmas() ? '메리 크리스마스 🎁<br>오늘 함께해 주셔서 고마워요.' : '오늘 함께해 주셔서 고마워요.<br>한켠에서 또 만나요.'}</p>
     <div class="chips big">${G.players.map((p) => chip(p.name)).join('')}</div>
     <div class="end-actions">
       <button class="btn btn-ghost" data-act="menu">↩ 게임 더 하기</button>
@@ -1246,6 +1298,7 @@ function renderDyn() {
     else if (G.stage === 'tmi') html = viewTmi(G.phase === 'reveal');
     else if (G.stage === 'lie') html = viewLie(G.phase === 'reveal');
     el.innerHTML = html;
+    ttFlip = new Set();
   }
   const count = $('[data-bind="count"]', el);
   if (count && it) {
@@ -1327,7 +1380,6 @@ function render() {
   $('#lobbyView').hidden = ph !== 'lobby';
   $('#drawView').hidden = !drawMode;
   $('#dynView').hidden = ph === 'lobby' || drawMode;
-  renderStepper();
   if (ph === 'lobby') renderLobby();
   else if (drawMode) renderDraw();
   else renderDyn();
@@ -1395,6 +1447,12 @@ document.addEventListener('click', (e) => {
     openTastes();
   } else if (act === 'tt-close') {
     closeTastes();
+  } else if (act === 'tt-card') {
+    toggleTaste(id);
+  } else if (act === 'tt-all') {
+    revealTastes(true);
+  } else if (act === 'tt-hide') {
+    revealTastes(false);
   } else if (act === 'tt-tab') {
     if (G.phase !== 'tastes' || !G.show) return;
     G.show.tab = b.dataset.v === 'bal' ? 'bal' : 'tastes';
@@ -1640,6 +1698,8 @@ function init() {
     if (!MODES[G.settings.mode]) G.settings.mode = 'xmas';
     G.counts = G.counts || {};
     G.balShown = G.balShown || [];
+    G.tasteOrder = G.tasteOrder || [];
+    G.tasteShown = G.tasteShown || [];
     if (G.phase === 'tastes' && !G.show) G.phase = G.played ? 'menu' : 'lobby';
     if (G.phase === 'lobby' && !G.played) G.players = G.players.filter((p) => !untouched(p));
   } else {
@@ -1647,13 +1707,14 @@ function init() {
   }
   board = new Board($('#board'));
   letItSnow(26);
+  flySanta($('#sky'));
   renderLobbyStatic();
   save();
   render();
   openPeer();
   setInterval(tick, 200);
   keepAwake();
-  window.__hankyeon = { get G() { return G; }, board, render, sync, balancePool, wordPool }; // 자동 테스트·점검용
+  window.__hankyeon = { get G() { return G; }, board, render, sync, balancePool, wordPool, tasteOrder }; // 자동 테스트·점검용
 }
 
 init();
