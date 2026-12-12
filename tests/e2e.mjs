@@ -1,15 +1,16 @@
 // "전체 게임쇼" 모드 자동 테스트 (TMI·진실거짓 포함)
 // 방장(TV) 1 + 참가자(휴대폰 크기) 4명을 실제 브라우저로 띄워
-// 입장(밸런스 답 + 소개 작성) → 게임 고르기 → 밸런스 · TMI · 진실거짓 · 캐치마인드 → 끝내기 까지 돌린다.
+// 입장(이름 → 취향 3개 → 밸런스 답 → 소개 작성) → 게임 고르기 → 밸런스 · TMI · 진실거짓 · 캐치마인드 → 끝내기 까지 돌린다.
 // 크리스마스 파티 모드 테스트는 xmas.mjs. 실제 공개 PeerJS 서버로 연결하므로 인터넷이 필요하다.
 //   cd tests && npm install && npm test
 // 스크린샷은 ../docs/full/ 에 저장된다. (HEADED=1 로 실행하면 창이 보인다)
-import { setup, sleep, answerBalance } from './lib.mjs';
+import { setup, sleep, answerBalance, fillTastes } from './lib.mjs';
 
 const T = await setup({ port: 8765, shots: 'docs/full' });
 const { BASE, check, step, shot, newPhone } = T;
 const NAMES = ['민지', '철수', '영희', '한켠지기'];
 const LIE_AT = [2, 0, 1, 2];
+const TASTES = NAMES.map((n) => [`${n}의 취향 하나`, `${n}의 취향 둘`, `${n}의 취향 셋`]);
 // 밸런스 질문 j에 대한 참가자 i의 답: 민지·철수·영희는 a, 한켠지기는 b (2번째 질문만 영희도 b)
 const PICK = (i) => (j) => (i === 3 || (i === 2 && j === 1) ? 'b' : 'a');
 
@@ -44,10 +45,16 @@ try {
       await shot(ph.page, '00-phone-join');
     }
     await ph.page.click('#nameForm button');
+    await ph.page.waitForSelector('#tasteForm', { timeout: 30000 });
+    if (i === 0) {
+      check('전체 모드도 이름 다음은 "내 취향 3개"', (await ph.page.locator('#app h1').textContent()).includes('내 취향 3개') && (await ph.page.locator('#tasteGo').isDisabled()));
+      await shot(ph.page, '00-phone-tastes');
+    }
+    await fillTastes(ph.page, TASTES[i]);
     await ph.page.waitForSelector('.balq', { timeout: 30000 });
     phones.push({ name, ...ph });
   }
-  check('참가자 4명 입장', (await G()).players.length === 4);
+  check('참가자 4명 입장(취향 3개씩 전달)', (await G()).players.length === 4 && (await G()).players.every((p, i) => p.tastes.join('|') === TASTES[i].join('|')));
   await host.waitForSelector('.slot.writing');
   check('TV에 "고르는 중" 표시', (await host.locator('.slot.writing').count()) === 4 && (await host.locator('.slot.writing span').first().textContent()) === `고르는 중 0/${NQ}`);
   // 입장 1단계: 밸런스 질문 전부 고르기 → 2단계: 소개 작성
@@ -103,7 +110,7 @@ try {
       await ph.page.fill('#nameInput', `손님${i}`);
       await ph.page.click('#nameForm button');
       extra.push(ph);
-      if (i <= 8) await ph.page.waitForSelector('.balq', { timeout: 30000 });
+      if (i <= 8) await ph.page.waitForSelector('#tasteForm', { timeout: 30000 });
     }
     await extra[4].page.waitForSelector('.err', { timeout: 30000 });
     check('9번째 참가자는 "꽉 찼어요"로 거절', (await extra[4].page.locator('.err').textContent()).includes('꽉 찼'));
@@ -288,7 +295,7 @@ try {
       await fresh.page.click('#nameForm button');
       await fresh.page.waitForSelector('[data-act="vote"]:not([disabled])', { timeout: 30000 });
       const top = await fresh.page.locator('#topScore').textContent();
-      check('같은 이름으로 재입장 → 점수·밸런스 답·소개 이어받음(다시 쓰지 않음)', top.startsWith(`${before}점`) && (await G()).players.length === 4, top);
+      check('같은 이름으로 재입장 → 점수·취향·밸런스 답·소개 이어받음(다시 쓰지 않음)', top.startsWith(`${before}점`) && (await G()).players.length === 4, top);
       victim.ctx = fresh.ctx;
       victim.page = fresh.page;
     }

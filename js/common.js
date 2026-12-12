@@ -1,7 +1,7 @@
 // 방장(TV)과 참가자(휴대폰)가 함께 쓰는 도구 모음
 
 export const CONFIG = Object.assign(
-  { prefix: 'hankyeon-tmi-show-', maxPlayers: 8, peer: null },
+  { prefix: 'hankyeon-tmi-show-', maxPlayers: 8, peer: null, adminPassword: '' },
   window.HANKYEON_CONFIG || {},
 );
 
@@ -47,6 +47,27 @@ export function checkBalanceText(text) {
 
 export function parseBalance(text) {
   return checkBalanceText(text).items;
+}
+
+/**
+ * 캐치마인드 제시어(한 줄에 하나)를 검사한다.
+ * items: 쓸 수 있는 제시어(같은 말은 한 번만), bad: 너무 길거나 글자가 없는 줄
+ */
+export const WORD_MAX = 12;
+export function checkWordsText(text) {
+  const items = [];
+  const bad = [];
+  const seen = new Set();
+  String(text || '').split('\n').forEach((raw, i) => {
+    const line = raw.replace(/\s+/g, ' ').trim();
+    if (!line || line.startsWith('#')) return;
+    const key = normalize(line);
+    if (!key || [...line].length > WORD_MAX) return bad.push({ line: i + 1, text: line });
+    if (seen.has(key)) return;
+    seen.add(key);
+    items.push(line);
+  });
+  return { items, bad };
 }
 
 export function cleanText(s, max) {

@@ -1,19 +1,59 @@
 // 크리스마스 파티 모드("솔로들의 미리 크리스마스") 자동 테스트
 // 방장(TV) 1 + 참가자(휴대폰 크기) 4명(+늦게 온 1명)을 실제 브라우저로 띄운다.
-//  - 모드 전환, 밸런스 질문 편집·저장·되돌리기
-//  - 입장하며 밸런스 질문 전부 고르기 → 게임 고르기 → 밸런스 게임(미리 받은 답 공개) → 캐치마인드(크리스마스 제시어만) → 끝내기
+//  - 첫 화면(이름 입력) 맨 아래 "관리자 모드" → 비밀번호 → 관리자(TV) 화면
+//  - 모드 전환, 문항 편집·저장·되돌리기(밸런스 질문, 캐치마인드 제시어)
+//  - 입장: 이름 → 내 취향 3개 → 밸런스 질문 전부 → 대기
+//  - 참가자 취향 보기(TV 공유용) → 게임 고르기 → 밸런스 게임(미리 받은 답 공개) → 캐치마인드(크리스마스 제시어만) → 끝내기
 // 실제 공개 PeerJS 서버로 연결하므로 인터넷이 필요하다.   cd tests && npm install && npm test
 // 스크린샷은 ../docs/xmas/ 에 저장된다. (HEADED=1 로 실행하면 창이 보인다)
-import { setup, sleep, answerBalance } from './lib.mjs';
+import { setup, sleep, answerBalance, fillTastes, ADMIN_PASSWORD } from './lib.mjs';
 
 const T = await setup({ port: 8767, shots: 'docs/xmas' });
 const { BASE, check, step, shot, newPhone } = T;
 const NAMES = ['민지', '철수', '영희', '한켠지기'];
+const TASTES = [['겨울 바다 산책', '매운 떡볶이', '90년대 발라드'], ['와인', '보드게임', '새벽 러닝'], ['고양이 영상', '뜨개질', '핫초코'], ['심야 영화', 'LP 모으기', '동네 빵집 탐방']];
 // 질문 j에 대한 참가자 i의 답: 짝수 번째 질문은 a,a,a,b / 홀수 번째 질문은 a,b,b,b
 const PICK = (i) => (j) => (i === 0 ? 'a' : i === 3 ? 'b' : j % 2 === 0 ? 'a' : 'b');
 
 try {
-  // ───────── 0. 로비: 모드, 질문 편집 ─────────
+  // ───────── 0. 첫 화면 → 관리자 모드(비밀번호) ─────────
+  step('0. 첫 화면(이름 입력) → 맨 아래 "관리자 모드" → 비밀번호');
+  {
+    const first = await newPhone('첫 화면');
+    await first.page.goto(`${BASE}/`);
+    await first.page.waitForSelector('#nameInput');
+    check('사이트 첫 화면 = 참가자 이름 입력(play.html)', first.page.url().endsWith('/play.html') && (await first.page.evaluate(() => document.activeElement && document.activeElement.id)) === 'nameInput');
+    const pos = await first.page.evaluate(() => {
+      const r = (sel) => document.querySelector(sel).getBoundingClientRect();
+      return { link: r('.admin-link'), form: r('#nameForm'), vh: innerHeight, text: document.querySelector('.admin-link').textContent };
+    });
+    check('첫 화면 맨 아래에 "관리자 모드" 버튼', pos.text.includes('관리자 모드') && pos.link.top > pos.form.bottom && pos.link.bottom > pos.vh * 0.8 && pos.link.bottom <= pos.vh, `위치 ${Math.round(pos.link.top)}~${Math.round(pos.link.bottom)} / 화면 ${pos.vh}`);
+    check('주소에 방 코드가 없으면 이름 아래에 방 코드 칸', (await first.page.locator('#roomInput').count()) === 1);
+    await shot(first.page, '00-phone-first');
+    await first.ctx.close();
+
+    const { ctx, page } = await T.newHost({ locked: true });
+    await page.goto(`${BASE}/`);
+    await page.click('.admin-link');
+    await page.waitForSelector('#gate:not([hidden])');
+    check('관리자 모드 → 비밀번호 입력 화면(관리자 화면은 아직 안 열림)', page.url().endsWith('/host.html') && (await page.evaluate(() => !window.__hankyeon && getComputedStyle(document.querySelector('#layout')).visibility === 'hidden')));
+    await shot(page, '00-tv-admin-gate');
+    await page.fill('#gateInput', '0000');
+    await page.press('#gateInput', 'Enter');
+    await page.waitForSelector('#gateErr:not([hidden])');
+    check('틀린 비밀번호는 거절', (await page.locator('#gateErr').textContent()).includes('비밀번호가 달라요') && (await page.evaluate(() => !window.__hankyeon)) && (await page.locator('#gate').isVisible()));
+    check('비밀번호는 config.js 의 adminPassword 값 하나(1234)', ADMIN_PASSWORD === '1234' && (await page.evaluate(() => window.HANKYEON_CONFIG.adminPassword)) === '1234');
+    await page.fill('#gateInput', ADMIN_PASSWORD);
+    await page.click('#gateForm button');
+    await page.waitForFunction(() => window.__hankyeon && /^\d{4}$/.test(window.__hankyeon.G.code));
+    check('맞는 비밀번호(1234) → 관리자 화면(로비) 열림', !(await page.locator('#gate').isVisible()) && (await page.locator('#lobbyView').isVisible()) && (await page.locator('#qr svg').count()) === 1);
+    await page.reload();
+    await page.waitForFunction(() => window.__hankyeon);
+    check('같은 창에서 새로고침하면 비밀번호를 다시 묻지 않음', !(await page.locator('#gate').isVisible()));
+    await ctx.close();
+  }
+
+  // ───────── 0. 로비: 모드, 문항 편집 ─────────
   step('0. 로비: 기본 모드, 모드 전환');
   const { page: host } = await T.newHost();
   const dialogs = [];
@@ -86,8 +126,42 @@ try {
   await host.waitForSelector('#editor', { state: 'hidden' });
   check('되돌린 뒤 편집 버튼 "12개 · 기본"', (await host.locator('#editBalanceBtn').textContent()).includes('12개 · 기본'));
 
-  // ───────── 0. 입장: 이름 → 밸런스 질문 전부 고르기 ─────────
-  step('0. 입장: 이름 입력 → 밸런스 질문 전부 고르기');
+  step('0. 로비: 캐치마인드 제시어 편집 · 저장 · 되돌리기');
+  {
+    const wpool = () => host.evaluate(() => window.__hankyeon.wordPool());
+    const nDefault = (await wpool()).length;
+    check('제시어 편집 버튼에 "N개 · 기본" 표시', (await host.locator('#editWordsBtn').textContent()).includes(`${nDefault}개 · 기본`), `${nDefault}개`);
+    await host.click('#editWordsBtn');
+    await host.waitForSelector('#editor:not([hidden])');
+    check('제시어 편집 창: 한 줄에 하나씩', (await host.locator('#edTitle').textContent()).includes('제시어 편집') && (await host.inputValue('#edText')).includes('루돌프\n') && (await host.locator('#edTabs button.on').textContent()) === '캐치마인드 제시어');
+    await shot(host, '00-tv-editor-words');
+    await host.fill('#edText', '눈사람\n이것은열두글자가넘는아주긴제시어\n트리\n산타');
+    check('너무 긴 제시어는 저장 전에 알려 줌(줄 번호 포함)', await host.evaluate(() => { const t = document.querySelector('#edStatus'); return t.classList.contains('bad') && t.textContent.includes('2번째 줄'); }));
+    await host.click('[data-act="ed-save"]');
+    await sleep(300);
+    check('틀린 줄이 있으면 제시어도 저장되지 않음', (await host.locator('#editor').isVisible()) && (await wpool()).length === nDefault);
+    await host.fill('#edText', '눈사람\n트리');
+    check('제시어가 3개보다 적으면 저장 불가 안내', await host.evaluate(() => { const t = document.querySelector('#edStatus'); return t.classList.contains('bad') && t.textContent.includes('3개 이상'); }));
+    await host.fill('#edText', '눈사람\n트리\n# 메모는 무시\n\n산타\n눈 사람\n루돌프');
+    check('고치면 "제시어 4개"(같은 말은 한 번만)', (await host.locator('#edStatus').textContent()).includes('제시어 4개'));
+    await host.click('[data-act="ed-save"]');
+    await host.waitForSelector('#editor', { state: 'hidden' });
+    check('저장: 제시어 목록이 고친 내용으로 바뀜', (await wpool()).join(',') === '눈사람,트리,산타,루돌프' && (await host.locator('#editWordsBtn').textContent()).includes('4개 · 직접 고침') && typeof (await host.evaluate(() => JSON.parse(localStorage.getItem('hankyeon-words-custom-v1')).xmas)) === 'string');
+    await host.click('#editBalanceBtn');
+    await host.waitForSelector('#editor:not([hidden])');
+    await host.click('[data-act="ed-tab"][data-v="words"]');
+    check('편집 창 안에서 밸런스 질문 ↔ 제시어 탭 전환', (await host.inputValue('#edText')) === '눈사람\n트리\n# 메모는 무시\n\n산타\n눈 사람\n루돌프' && (await host.locator('#edTitle').textContent()).includes('제시어'));
+    dialogs.length = 0;
+    await host.click('[data-act="ed-reset"]');
+    await sleep(200);
+    check('제시어 기본값으로 되돌리기', dialogs.some((m) => m.includes('캐치마인드 제시어') && m.includes('되돌릴까요')) && (await wpool()).length === nDefault);
+    await host.click('[data-act="ed-close"]');
+    await host.waitForSelector('#editor', { state: 'hidden' });
+    check('밸런스 질문은 제시어 편집의 영향을 받지 않음', (await pool()).length === 12 && (await host.locator('#editWordsBtn').textContent()).includes(`${nDefault}개 · 기본`));
+  }
+
+  // ───────── 0. 입장: 이름 → 취향 3개 → 밸런스 질문 전부 고르기 ─────────
+  step('0. 입장: 이름 → 내 취향 3개 → 밸런스 질문 전부 고르기');
   const phones = [];
   for (const [i, name] of NAMES.entries()) {
     const ph = await newPhone(name);
@@ -98,18 +172,43 @@ try {
       await shot(ph.page, '00-phone-join');
     }
     await ph.page.click('#nameForm button');
+    await ph.page.waitForSelector('#tasteForm', { timeout: 30000 });
+    if (i === 0) {
+      const p = ph.page;
+      check('이름 다음 화면은 "내 취향 3개"(칸 3개), 밸런스 질문은 아직 안 나옴', (await p.locator('#app h1').textContent()).includes('내 취향 3개') && (await p.locator('[data-taste]').count()) === 3 && (await p.locator('.balq').count()) === 0);
+      check('입장 순서 표시: 이름 ✓ → 취향 3개 → 밸런스', (await p.locator('.steps li').allTextContents()).join('>') === '✓이름>2취향 3개>3밸런스' && (await p.locator('.steps li.on').textContent()).includes('취향'));
+      check('취향이 TV에 보인다고 미리 안내', (await p.locator('.tastes .guide').textContent()).includes('TV'));
+      check('빈 칸이면 다음으로 못 감(버튼 꺼짐)', await p.locator('#tasteGo').isDisabled());
+      await host.waitForSelector('.slot.writing');
+      check('TV 로비에 "취향 쓰는 중"', (await host.locator('.slot.writing span').first().textContent()) === '취향 쓰는 중 ✍️');
+      await p.fill('[data-taste="0"]', TASTES[0][0]);
+      await p.fill('[data-taste="1"]', TASTES[0][1]);
+      check('2개만 쓰면 아직 못 넘어감("3개 중 2개 썼어요")', (await p.locator('#tasteGo').isDisabled()) && (await p.locator('#tasteGo').textContent()) === '3개 중 2개 썼어요');
+      await p.fill('[data-taste="2"]', '   ');
+      check('띄어쓰기만 넣은 칸은 빈 칸으로 봄', await p.locator('#tasteGo').isDisabled());
+      await p.reload();
+      await p.waitForSelector('#tasteForm', { timeout: 30000 });
+      check('쓰는 도중 새로고침 → 이름 다시 묻지 않고 쓰던 취향 그대로', (await p.inputValue('[data-taste="0"]')) === TASTES[0][0] && (await p.inputValue('[data-taste="1"]')) === TASTES[0][1]);
+      await p.fill('[data-taste="2"]', TASTES[0][2]);
+      check('3개를 다 쓰면 "다음" 버튼 켜짐', !(await p.locator('#tasteGo').isDisabled()) && (await p.locator('#tasteGo').textContent()).includes('다음'));
+      await shot(p, '00-phone-tastes');
+      check('3개 다 쓰기 전에는 방장에게 취향이 없음', (await G()).players[0].tastes === null);
+      await p.click('#tasteGo');
+    } else {
+      await fillTastes(ph.page, TASTES[i]);
+    }
     await ph.page.waitForSelector('.balq', { timeout: 30000 });
     phones.push({ name, ...ph });
   }
-  check('참가자 4명 입장', (await G()).players.length === 4);
+  check('참가자 4명 입장, 취향 3개씩 방장에게 전달', (await G()).players.length === 4 && (await G()).players.every((p, i) => p.tastes.join('|') === TASTES[i].join('|')));
   {
     const p = phones[0].page;
-    check('TMI·진실거짓 작성 화면 없이 바로 밸런스 질문', (await p.locator('.profile').count()) === 0 && (await p.locator('.bal-prog span').textContent()) === '1 / 12');
+    check('취향 다음 화면은 밸런스 질문(TMI·진실거짓 작성 화면 없음)', (await p.locator('.profile').count()) === 0 && (await p.locator('.bal-prog span').textContent()) === '1 / 12' && (await p.locator('.steps li.on').textContent()).includes('밸런스'));
     check('건너뛰기 버튼 없음(이전 질문만)', !(await p.locator('#app').textContent()).includes('건너뛰기') && (await p.locator('[data-act="bal-go"]').count()) === 0);
     check('고른 답이 TV에 공개된다고 미리 안내', (await p.locator('.balq .guide').textContent()).includes('TV에 공개'));
     await shot(p, '00-phone-balance-pick');
     check('TV 로비에 "고르는 중 0/12"', (await host.locator('.slot.writing').count()) === 4 && (await host.locator('.slot.writing span').first().textContent()) === '고르는 중 0/12');
-    check('시작 전 안내: 아직 고르는 중', (await host.locator('#startNote').textContent()).includes('4명이 고르는 중'));
+    check('시작 전 안내: 아직 입장하는 중', (await host.locator('#startNote').textContent()).includes('4명이 입장하는 중'));
 
     await answerBalance(p, PICK(0), 5);
     await waitHost(() => Object.keys(window.__hankyeon.G.players[0].bal).length === 5);
@@ -139,10 +238,24 @@ try {
     if (i === 1) { await sleep(300); await shot(host, '00-tv-lobby'); } // 2명 입장 완료 + 2명 고르는 중
   }
   await waitHost(() => document.querySelectorAll('.slot.ready').length === 4);
-  check('12개를 다 골라야 "입장 완료"(TV 표시)', (await host.locator('.slot.ready span').first().textContent()) === '입장 완료 ✅' && (await G()).players.every((p) => Object.keys(p.bal).length === 12));
+  check('취향 3개 + 밸런스 12개를 다 해야 "입장 완료"(TV 표시)', (await host.locator('.slot.ready span').first().textContent()) === '입장 완료 ✅' && (await G()).players.every((p) => Object.keys(p.bal).length === 12));
   check('휴대폰 "입장 완료!" 화면', (await phones[0].page.locator('#app h1').textContent()) === '입장 완료!');
   check('시작 안내: 모두 준비 완료', (await host.locator('#startNote').textContent()).includes('4명 모두 준비 완료'));
   await shot(phones[0].page, '00-phone-ready');
+
+  // 대기 화면에서 내 취향 고치기
+  {
+    const p = phones[0].page;
+    await p.click('[data-act="taste-edit"]');
+    await p.waitForSelector('#tasteForm');
+    check('대기 화면에서 내 취향 고치기(적었던 내용이 채워져 있음)', (await p.inputValue('[data-taste="0"]')) === TASTES[0][0] && (await p.inputValue('[data-taste="2"]')) === TASTES[0][2]);
+    await p.fill('[data-taste="0"]', '겨울 바다');
+    await p.click('#tasteGo');
+    await waitHost(() => window.__hankyeon.G.players[0].tastes[0] === '겨울 바다');
+    await p.waitForSelector('[data-act="taste-edit"]');
+    check('고친 취향이 방장에게 반영되고 대기 화면으로 돌아옴', (await G()).players[0].tastes.join('|') === ['겨울 바다', TASTES[0][1], TASTES[0][2]].join('|'));
+    TASTES[0][0] = '겨울 바다';
+  }
 
   // 로비에서 내 답 고치기
   {
@@ -169,14 +282,14 @@ try {
       await ph.page.fill('#nameInput', `손님${i}`);
       await ph.page.click('#nameForm button');
       extra.push(ph);
-      if (i <= 8) await ph.page.waitForSelector('.balq', { timeout: 30000 });
+      if (i <= 8) await ph.page.waitForSelector('#tasteForm', { timeout: 30000 });
     }
     await extra[4].page.waitForSelector('.err', { timeout: 30000 });
     check('9번째 참가자는 "꽉 찼어요"로 거절', (await extra[4].page.locator('.err').textContent()).includes('꽉 찼'));
     check('TV 참가자 8/8', (await host.locator('#playerCount').textContent()) === '8/8');
     for (const ph of extra) await ph.ctx.close();
     await waitHost(() => window.__hankyeon.G.players.length === 4, null, 40000);
-    check('아무것도 안 고르고 나간 손님은 로비에서 자동 정리', (await G()).players.length === 4);
+    check('아무것도 안 적고 나간 손님은 로비에서 자동 정리', (await G()).players.length === 4);
   }
 
   // 이미 답한 뒤에 방장이 질문을 바꾸면: 경고 → 바뀐 질문만 다시 고름
@@ -214,6 +327,48 @@ try {
   await host.click(`[data-act="set"][data-k="work"][data-v='true']`);
   check('설정 변경 반영(회사 얘기 카운터)', (await G()).settings.work === true);
 
+  // ───────── 1. 참가자 취향 보기(TV 공유용 화면) ─────────
+  step('1. 관리자: 참가자 취향 보기 화면');
+  {
+    check('로비에 "참가자 취향 보기" 버튼(4명 작성)', (await host.locator('#tastesBtn').textContent()).includes('참가자 취향 보기') && (await host.locator('#tastesBtn').textContent()).includes('4명 작성'));
+    await host.click('#tastesBtn');
+    await waitPhase('tastes');
+    await host.waitForSelector('.tt-card');
+    const cards = await host.evaluate(() => [...document.querySelectorAll('.tt-card')].map((c) => ({ name: c.querySelector('.tt-name').textContent, list: [...c.querySelectorAll('li')].map((li) => li.textContent) })));
+    check('참가자마다 이름 + 취향 3개가 한 화면에', cards.length === 4 && cards.every((c, i) => c.name === NAMES[i] && c.list.join('|') === TASTES[i].join('|')), cards.map((c) => `${c.name}: ${c.list.join(', ')}`).join(' / '));
+    const sizes = await host.evaluate(() => {
+      const px = (el) => parseFloat(getComputedStyle(el).fontSize);
+      const main = document.querySelector('#main').getBoundingClientRect();
+      const inside = [...document.querySelectorAll('.tt-card')].every((c) => { const r = c.getBoundingClientRect(); return r.top >= main.top && r.bottom <= main.bottom + 1 && r.left >= main.left && r.right <= main.right + 1; });
+      return { name: Math.min(...[...document.querySelectorAll('.tt-name')].map(px)), item: Math.min(...[...document.querySelectorAll('.tt-card li span')].map(px)), inside, side: getComputedStyle(document.querySelector('#side')).display };
+    });
+    check('멀리서도 읽히는 글자 크기(1080p 기준 이름 48px↑, 취향 28px↑), 스크롤 없이 한 화면', sizes.name >= 48 && sizes.item >= 28 && sizes.inside && sizes.side === 'none', JSON.stringify(sizes));
+    await phones[1].page.waitForFunction(() => document.querySelector('#app h1') && document.querySelector('#app h1').textContent.includes('구경하는 중'));
+    check('휴대폰: "TV를 봐 주세요" + 내가 적은 취향', (await phones[1].page.locator('.my-tastes li').allTextContents()).join('|') === TASTES[1].join('|'));
+    await shot(host, '01-tv-tastes');
+    await shot(phones[1].page, '01-phone-tastes-show');
+    await host.keyboard.press('Space');
+    await sleep(400);
+    check('취향 보기 화면에서는 스페이스바로 넘어가지 않음', (await G()).phase === 'tastes');
+    await host.click('[data-act="tt-tab"][data-v="bal"]');
+    await host.waitForSelector('.tb');
+    const table = await host.evaluate(() => [...document.querySelectorAll('.tb-row:not(.tb-top)')].map((r) => [...r.querySelectorAll('.tb-c')].map((c) => c.textContent).join('')));
+    const wantTable = questions.map((_, j) => votesOf(j).join('').toUpperCase());
+    check('밸런스 답 표: 질문 12개 × 참가자 4명, 입장 때 고른 답 그대로', table.length === 12 && table.join(',') === wantTable.join(','), table.join(','));
+    check('밸런스 답 표 머리에 참가자 이름', (await host.locator('.tb-p').allTextContents()).join(',') === NAMES.join(','));
+    await shot(host, '01-tv-tastes-balance');
+    await host.click('[data-act="tt-tab"][data-v="tastes"]');
+    await host.waitForSelector('.tt-card');
+    await host.reload();
+    await waitHost(() => window.__hankyeon && window.__hankyeon.G.phase === 'tastes');
+    await waitHost(() => window.__hankyeon.G.players.filter((p) => p.connected).length === 4, null, 60000);
+    check('취향 보기 중 TV 새로고침 → 그대로 이어짐(취향 유지)', (await host.locator('.tt-card').count()) === 4 && (await G()).players.every((p) => p.tastes && p.tastes.length === 3));
+    await host.click('[data-act="tt-close"]');
+    await waitPhase('lobby');
+    check('"로비로" 누르면 로비로 돌아감(참가자·답 그대로)', (await host.locator('.slot.ready').count()) === 4);
+    await phones[0].page.waitForSelector('[data-act="taste-edit"]');
+  }
+
   // ───────── 1. 게임 고르기 ─────────
   step('1. 게임 고르기 화면');
   await host.click('#startBtn');
@@ -230,6 +385,12 @@ try {
     check('게임 고르기에서는 스페이스바로 넘어가지 않음', (await G()).phase === 'menu');
     await shot(host, '01-tv-menu');
     await shot(phones[0].page, '01-phone-menu');
+    await host.click('.menu [data-act="tastes"]');
+    await waitPhase('tastes');
+    check('게임 고르기에서도 "참가자 취향 보기"를 열 수 있음', (await host.locator('.tt-card').count()) === 4 && (await host.locator('[data-act="tt-close"]').textContent()).includes('게임 고르기로'));
+    await host.click('[data-act="tt-close"]');
+    await waitPhase('menu');
+    check('닫으면 게임 고르기로 돌아옴', (await host.locator('.game-card').count()) === 2);
   }
 
   // ───────── 2. 밸런스 게임: 미리 받은 답 공개 ─────────
@@ -358,7 +519,7 @@ try {
       // 맞히는 사람이 새로고침해도 이어서 맞힐 수 있음
       await guessers[2].page.reload();
       await guessers[2].page.waitForSelector('#guessInput', { timeout: 30000 });
-      check('참가자 새로고침 → 이름·밸런스 답을 다시 묻지 않고 바로 이어서', (await guessers[2].page.locator('.balq').count()) === 0);
+      check('참가자 새로고침 → 이름·취향·밸런스 답을 다시 묻지 않고 바로 이어서', (await guessers[2].page.locator('.balq, #tasteForm, #nameForm').count()) === 0);
     }
     await guess(guessers[0], word.replace(/ /g, '')); // 띄어쓰기를 빼도 정답
     await guessers[0].page.waitForSelector('.gain');
@@ -394,7 +555,7 @@ try {
   await host.reload();
   await waitHost(() => window.__hankyeon && window.__hankyeon.G.phase === 'menu');
   await waitHost(() => window.__hankyeon.G.players.filter((p) => p.connected).length === 4, null, 60000);
-  check('TV 새로고침 → 같은 방·게임 고르기 그대로, 참가자 자동 재접속', (await G()).code === code && (await G()).players.every((p) => p.connected && Object.keys(p.bal).length >= 12));
+  check('TV 새로고침 → 같은 방·게임 고르기 그대로, 참가자 자동 재접속', (await G()).code === code && (await G()).players.every((p) => p.connected && p.tastes.length === 3 && Object.keys(p.bal).length >= 12));
 
   // 같은 게임 한 판 더
   step('3-2. 캐치마인드 한 판 더(같은 게임 다시 고르기)');
@@ -420,12 +581,20 @@ try {
   // ───────── 4. 늦게 온 사람 + 밸런스 이어서 ─────────
   step('4. 늦게 온 참가자, 밸런스 게임 이어서');
   const late = await newPhone('늦은이');
-  await late.page.goto(`${BASE}/play.html?room=${code}`);
+  await late.page.goto(`${BASE}/play.html`); // QR 없이: 첫 화면에서 이름 + 방 코드를 함께 입력
   await late.page.fill('#nameInput', '늦은이');
   await late.page.click('#nameForm button');
-  await late.page.waitForSelector('.balq', { timeout: 30000 });
+  await sleep(300);
+  check('방 코드를 안 넣으면 입장하지 않음', (await late.page.locator('#nameForm').count()) === 1 && (await G()).players.length === 4);
+  await late.page.fill('#roomInput', code);
+  await late.page.click('#nameForm button');
+  await late.page.waitForSelector('#tasteForm', { timeout: 30000 });
+  check('QR 없이 이름 + 방 코드로 입장(주소에 방 코드가 들어감)', late.page.url().endsWith(`play.html?room=${code}`));
   await host.waitForFunction(() => document.querySelector('.menu-wait').textContent.includes('늦은이'));
-  check('늦게 온 사람도 밸런스 질문부터(TV에 "아직 입장 중" 표시)', (await late.page.locator('.bal-prog span').textContent()) === '1 / 12');
+  check('늦게 온 사람도 이름 → 취향 3개부터(TV에 "아직 입장 중" 표시)', (await late.page.locator('.balq').count()) === 0);
+  await fillTastes(late.page, ['늦잠', '야식', '막차']);
+  await late.page.waitForSelector('.balq', { timeout: 30000 });
+  check('늦게 온 사람: 취향 다음에 밸런스 질문', (await late.page.locator('.bal-prog span').textContent()) === '1 / 12');
   await shot(host, '01-tv-menu-late');
   await answerBalance(late.page, () => 'b');
   await host.waitForFunction(() => document.querySelector('.menu-wait').textContent.includes('5명 모두 준비 완료'));

@@ -8,8 +8,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { unlockAdmin } from './lib.mjs';
+
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const OUT = path.join(ROOT, 'tests', 'out');
+const DOCS = path.join(ROOT, 'docs', 'xmas'); // 8명 취향 보기 화면은 여기에도 남긴다(기본 크기일 때만)
 const PORT = 8766;
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8' };
 fs.mkdirSync(OUT, { recursive: true });
@@ -23,28 +26,41 @@ const server = http.createServer((req, res) => {
 const browser = await chromium.launch({ channel: 'chrome', headless: true });
 const size = process.env.SIZE ? process.env.SIZE.split('x').map(Number) : [1920, 1080];
 const tag = `${size[0]}x${size[1]}`;
-const page = await (await browser.newContext({ viewport: { width: size[0], height: size[1] } })).newPage();
+const ctx = await browser.newContext({ viewport: { width: size[0], height: size[1] } });
+await unlockAdmin(ctx); // 관리자 비밀번호는 통과한 상태로
+const page = await ctx.newPage();
 page.on('pageerror', (e) => { console.log('pageerror:', e.message); process.exitCode = 1; });
 await page.goto(`http://localhost:${PORT}/host.html?new=1`);
 await page.waitForFunction(() => window.__hankyeon);
 const names = ['가정동 불주먹', '한켠지기', '민지', '철수', '루돌프사슴코', '붕어빵 장인', '영희', '퇴근요정'];
+// 취향: 짧은 것부터 한 칸을 꽉 채운 것(14자)까지 섞는다
+const tastes = [
+  ['겨울 바다 산책', '매운 떡볶이에 치즈 추가요', '90년대 발라드'],
+  ['와인', '보드게임', '새벽 러닝'],
+  ['고양이 영상', '뜨개질', '핫초코'],
+  ['심야 영화 혼자 보기', 'LP 모으기', '동네 빵집 탐방'],
+  ['크리스마스 캐럴 듣기', '눈 오는 날 산책하기', '귤 까먹으며 만화책'],
+  ['붕어빵', '호떡', '군고구마'],
+  ['퇴근길 편의점 신상 털기', '맥주', '드라마 몰아 보기'],
+  null, // 아직 쓰는 중
+];
 const set = (fn, arg) => page.evaluate(fn, arg);
 let bad = 0;
 
-/** 8명을 넣는다: 7번째는 연결 끊김, 8번째는 아직 밸런스 질문을 고르는 중 */
-const fill = () => set((names) => {
+/** 8명을 넣는다: 7번째는 연결 끊김, 8번째는 아직 취향·밸런스 질문을 쓰는 중 */
+const fill = () => set(({ names, tastes }) => {
   const H = window.__hankyeon;
   const G = H.G;
   const pool = H.balancePool();
   G.players = names.map((name, i) => {
     const bal = {};
     pool.forEach((q, j) => { if (i !== 7 || j < 5) bal[q.a + '|' + q.b] = (i + j) % 3 ? 'a' : 'b'; });
-    return { id: i + 1, key: 'k' + i, name, score: [1250, 1100, 1100, 980, 760, 640, 400, 150][i], connected: i !== 6, work: i % 3, bal,
+    return { id: i + 1, key: 'k' + i, name, score: [1250, 1100, 1100, 980, 760, 640, 400, 150][i], connected: i !== 6, work: i % 3, bal, tastes: tastes[i],
       profile: { tmi: [], lies: { s: [], lie: 0 } } };
   });
   G.settings.work = true;
   H.render();
-}, names);
+}, { names, tastes });
 
 /** 넘침 검사: 본문·옆 칸·편집 창 밖으로 나간 요소가 있는지 */
 const overflow = () => set(() => {
@@ -62,19 +78,28 @@ const overflow = () => set(() => {
   const ed = document.querySelector('#editor');
   if (!ed.hidden) inside(document.documentElement, '.ed-box, .ed-box *', 'editor ');
   // 글자가 잘린 이름·제목이 있는지(말줄임 허용 요소는 제외)
-  for (const el of document.querySelectorAll('.game-card b, .bal-card p, .q-title, .lobby-title, .menu-head h1, .bye h1')) {
+  for (const el of document.querySelectorAll('.game-card b, .bal-card p, .q-title, .lobby-title, .menu-head h1, .bye h1, .tt-head h1, .tt-name, .tb-p')) {
     if (el.getBoundingClientRect().width && el.scrollWidth > el.clientWidth + 2) out.push('잘림 ' + el.className);
+  }
+  // 취향 카드·밸런스 답 표: 글자가 제 칸 밖으로 나가거나 잘리지 않는지
+  for (const box of document.querySelectorAll('.tt-card, .tt-card li, .tb-row > span')) {
+    const m = box.getBoundingClientRect();
+    for (const el of box.children) {
+      const r = el.getBoundingClientRect();
+      if (r.width && r.height && (r.bottom > m.bottom + 1 || r.right > m.right + 1 || r.top < m.top - 1 || r.left < m.left - 1)) out.push('칸 밖 ' + box.className.split(' ')[0] + '>' + (el.className || el.tagName));
+    }
   }
   return [...new Set(out)].slice(0, 8);
 });
 
-async function scene(name, fn) {
+async function scene(name, fn, keep) {
   if (fn) await set(`(${fn.toString()})(window.__hankyeon.G, window.__hankyeon); window.__hankyeon.render();`);
   await page.waitForTimeout(700);
   const over = await overflow();
   if (over.length) bad++;
   console.log(`${tag} ${name.padEnd(22)} ${over.length ? '넘침: ' + over.join(', ') : 'OK'}`);
   await page.screenshot({ path: path.join(OUT, `8-${name}.png`) });
+  if (keep && !process.env.SIZE) await page.screenshot({ path: path.join(DOCS, keep + '.png') });
 }
 const feed = () => set(() => { for (const t of ['<b>민지</b> 크리스마스 리스', '<b>철수</b> 아까워요! 🤏', '✅ <b>가정동 불주먹</b> 정답! <em>+120</em>', '<b>퇴근요정</b> 산타 할아버지']) { const el = document.createElement('div'); el.className = 'fi'; el.innerHTML = t; document.querySelector('#dvFeed').appendChild(el); } });
 const longBal = { a: '크리스마스 영화는 나 홀로 집에', b: '크리스마스 영화는 해리 포터', votes: { 1: 'a', 2: 'a', 3: 'b', 4: 'a', 5: 'b', 6: 'a', 7: 'a', 8: 'b' } };
@@ -86,7 +111,25 @@ await page.click('#editBalanceBtn');
 await scene('xmas-editor');
 await page.fill('#edText', (await page.inputValue('#edText')) + '\n틀린 줄 하나\n또 틀린 줄\nA vs B vs C');
 await scene('xmas-editor-error');
+await page.click('[data-act="ed-tab"][data-v="words"]');
+await scene('xmas-editor-words');
 await set(() => { document.querySelector('#editor').hidden = true; });
+// 참가자 취향 보기: 8명(한 명은 쓰는 중), 밸런스 답 표, 6명·4명일 때
+await scene('xmas-tastes-8', (G) => { G.phase = 'tastes'; G.stage = null; G.show = { from: 'lobby', tab: 'tastes' }; }, '08-tv-tastes-8p');
+{
+  const info = await set(() => {
+    const px = (el) => parseFloat(getComputedStyle(el).fontSize);
+    const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
+    return { cards: document.querySelectorAll('.tt-card').length, name: Math.min(...[...document.querySelectorAll('.tt-name')].map(px)) / rem, item: Math.min(...[...document.querySelectorAll('.tt-card li span')].map(px)) / rem, scroll: document.documentElement.scrollHeight > innerHeight + 1 };
+  });
+  const ok = info.cards === 8 && info.name >= 2 && info.item >= 1.19 && !info.scroll; // 1080p에서 이름 48px, 취향 28px 이상
+  if (!ok) bad++;
+  console.log(`${tag} 취향 8명 한 화면: 카드 ${info.cards}개, 이름 ${info.name.toFixed(2)}rem, 취향 ${info.item.toFixed(2)}rem 이상 ${ok ? 'OK' : '확인 필요'}`);
+}
+await scene('xmas-tastes-bal-8', (G) => { G.show.tab = 'bal'; }, '08-tv-tastes-balance-8p');
+await scene('xmas-tastes-6', (G) => { G.show.tab = 'tastes'; G._all = G.players; G.players = G._all.slice(0, 6); });
+await scene('xmas-tastes-4', (G) => { G.players = G._all.slice(0, 4); });
+await scene('xmas-tastes-menu', (G) => { G.players = G._all; delete G._all; G.show.from = 'menu'; });
 await scene('xmas-menu', (G) => { G.phase = 'menu'; G.stage = null; G.played = true; G.round = 2; G.counts = { balance: 1, draw: 1 }; G.balShown = ['레드 와인|화이트 와인']; });
 await scene('xmas-intro', (G) => { G.phase = 'intro'; G.stage = 'draw'; G.round = 3; });
 await scene('xmas-balance-show', (G) => { G.stage = 'balance'; G.phase = 'show'; G.balance = { idx: 0, base: 4, total: 12, list: [{ a: '크리스마스 영화는 나 홀로 집에', b: '크리스마스 영화는 해리 포터', votes: {} }] }; });
@@ -100,11 +143,12 @@ await scene('xmas-draw-reveal', (G) => { G.phase = 'reveal'; G.deadline = null; 
 await scene('xmas-bye', (G) => { G.stage = null; G.phase = 'end'; G.deadline = null; });
 
 // ───────── 전체 게임쇼 모드 ─────────
-await set(() => { const g = window.__hankyeon.G; g.phase = 'lobby'; g.stage = null; g.played = false; g.counts = {}; g.balShown = []; g.gains = {}; window.__hankyeon.render(); });
+await set(() => { const g = window.__hankyeon.G; g.phase = 'lobby'; g.stage = null; g.show = null; g.played = false; g.counts = {}; g.balShown = []; g.gains = {}; window.__hankyeon.render(); });
 await page.click('[data-act="mode"][data-v="full"]');
 await fill();
 await set(() => { window.__hankyeon.G.players[5].profile = null; window.__hankyeon.render(); }); // 한 명은 소개 쓰는 중
 await scene('full-lobby');
+await scene('full-tastes-bal', (G) => { G.phase = 'tastes'; G.show = { from: 'lobby', tab: 'bal' }; });
 await scene('full-menu', (G) => { G.phase = 'menu'; G.played = true; G.round = 1; G.counts = { balance: 1 }; });
 await scene('full-tmi-vote', (G) => { G.stage = 'tmi'; G.phase = 'vote'; G.deadline = Date.now() + 12000; G.totalMs = 20000; G.tmi = { idx: 0, list: [{ pid: 2, q: '남들은 별로라는데 나만 좋아하는 것은?', a: '비 오는 날 창문 열고 듣는 빗소리와 눅눅한 과자 조합', votes: { 1: 2, 3: 4 }, correct: 0, total: 0 }] }; });
 await scene('full-tmi-reveal', (G) => { G.phase = 'reveal'; G.deadline = null; G.gains = { 1: 100, 5: 100 }; G.tmi.list[0].votes = { 1: 2, 3: 4, 4: 1, 5: 2, 6: 8, 7: 4, 8: 3 }; G.tmi.list[0].correct = 2; G.tmi.list[0].total = 7; });

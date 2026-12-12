@@ -5,45 +5,13 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#1f4d3a">
   <title>한켠 · 솔로들의 미리 크리스마스</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Gowun+Batang:wght@400;700&family=Jua&family=Noto+Sans+KR:wght@400;500;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/common.css">
-  <style>
-    body { min-height: 100dvh; display: grid; place-items: center; padding: 1.5rem; }
-    .home { width: 100%; max-width: 26rem; display: flex; flex-direction: column; gap: 1.2rem; text-align: center; }
-    .lights { height: 1.75rem; margin: 0 -1.5rem; background: var(--lights) repeat-x center top / 10.5rem 1.75rem; }
-    .logo { font-family: var(--font-title); color: var(--walnut-dark); display: flex; flex-direction: column; align-items: center; gap: 0.5rem; }
-    .logo span { background: var(--terra); color: #fff; padding: 0.05em 0.5em; border-radius: 0.35em; font-size: 1.2rem; }
-    .logo b { font-weight: 400; font-size: 2.2rem; line-height: 1.25; word-break: keep-all; }
-    .tag { font-family: var(--font-serif); color: var(--walnut); line-height: 1.7; }
-    .card { background: var(--paper); border-radius: 1.2rem; padding: 1.3rem; display: flex; flex-direction: column; gap: 0.7rem; box-shadow: 0 4px 14px rgba(31, 77, 58, 0.12); }
-    .card h2 { font-size: 1.3rem; color: var(--walnut); }
-    .card p { font-size: 0.92rem; color: var(--walnut-soft); line-height: 1.5; }
-    .card a { display: block; text-decoration: none; font-size: 1.25rem; padding: 0.8em 1em; }
-    ol { text-align: left; margin: 0; padding-left: 1.3rem; color: var(--walnut); line-height: 1.8; font-size: 0.95rem; }
-  </style>
+  <!-- 맨 처음 화면은 참가자 화면(이름 입력)입니다. 관리자 모드는 그 화면 맨 아래 버튼으로 들어갑니다. -->
+  <script>location.replace('play.html' + location.search + location.hash);</script>
+  <noscript><meta http-equiv="refresh" content="0; url=play.html"></noscript>
 </head>
-<body class="xmas">
-  <main class="home">
-    <div class="lights" aria-hidden="true"></div>
-    <div class="logo"><span>한켠</span><b>🎄 솔로들의<br>미리 크리스마스</b></div>
-    <p class="tag">TV 한 대와 각자의 휴대폰만 있으면 돼요.<br>밸런스 게임과 캐치마인드로 가볍게 놀아요.</p>
-    <div class="card">
-      <h2>📱 참가자</h2>
-      <p>TV에 뜬 QR을 찍거나, 방 코드를 입력해 들어오세요.</p>
-      <a class="btn btn-primary" href="play.html">참가하기</a>
-    </div>
-    <div class="card">
-      <h2>📺 방장 (TV에 띄울 화면)</h2>
-      <p>TV에 연결한 노트북에서 눌러 주세요.</p>
-      <a class="btn btn-ghost" href="host.html">방 만들기</a>
-    </div>
-    <ol>
-      <li>입장하면서 밸런스 질문 고르기</li>
-      <li>방장이 게임 고르기: 밸런스 게임 · 캐치마인드</li>
-      <li>하고 싶은 만큼 하고 끝내기</li>
-    </ol>
-  </main>
+<body>
+  <p style="font-family: sans-serif; text-align: center; margin-top: 3rem;">
+    <a href="play.html">참가하기</a> · <a href="host.html">관리자 모드</a>
+  </p>
 </body>
 </html>

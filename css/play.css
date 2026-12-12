@@ -189,6 +189,27 @@ body.drawing-mode #app { padding: 0.5rem 0.6rem calc(env(safe-area-inset-bottom)
 .bal-row button.on { background: var(--terra); color: #fff; box-shadow: 0 2px 0 var(--terra-dark); }
 .bal-row button:last-child.on { background: var(--walnut); box-shadow: 0 2px 0 var(--walnut-dark); }
 
+/* 첫 화면 맨 아래: 관리자 모드로 가는 버튼 */
+.room-line { text-align: center; }
+.hero .code-input { font-size: 2.2rem; padding: 0.2em 0; }
+.admin-link { align-self: center; margin-top: 0.6rem; padding: 0.7em 1.3em; min-height: 2.8rem; border-radius: 999px; font-size: 0.9rem; font-weight: 700; color: var(--walnut-soft); text-decoration: none; box-shadow: inset 0 0 0 1.5px var(--ivory-3); background: transparent; }
+.admin-link:active { background: var(--ivory-2); }
+
+/* 입장 순서: 이름 → 취향 3개 → 밸런스 */
+.steps { list-style: none; margin: 0; padding: 0; display: flex; justify-content: center; gap: 0.35rem; font-size: 0.82rem; font-weight: 700; color: var(--walnut-soft); }
+.steps li { display: flex; align-items: center; gap: 0.3em; padding: 0.25em 0.75em 0.25em 0.3em; border-radius: 999px; background: var(--ivory-2); white-space: nowrap; }
+.steps li i { font-style: normal; width: 1.5em; height: 1.5em; border-radius: 50%; display: grid; place-items: center; background: var(--ivory-3); color: var(--walnut); font-family: var(--font-title); font-weight: 400; }
+.steps li.on { background: var(--walnut); color: var(--ivory); }
+.steps li.on i { background: var(--terra); color: #fff; }
+.steps li.done i { background: var(--green); color: #fff; }
+
+/* 입장: 내 취향 3개 */
+.tastes { gap: 0.9rem; }
+.taste-field { display: flex; align-items: center; gap: 0.6rem; }
+.taste-field i { font-style: normal; flex: none; width: 2.2rem; height: 2.2rem; border-radius: 50%; background: var(--terra); color: #fff; display: grid; place-items: center; font-family: var(--font-title); font-size: 1.15rem; }
+.taste-field .text-input { flex: 1; min-width: 0; font-size: 1.2rem; padding: 0.9rem 0.9rem; }
+.my-tastes { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.3rem; font-family: var(--font-title); font-size: 1.25rem; color: var(--walnut-dark); }
+
 /* ───────── 크리스마스 꾸밈 ───────── */
 .logo.xmas { display: flex; flex-direction: column; align-items: center; gap: 0.5rem; }
 .logo.xmas span { font-size: 1.15rem; }

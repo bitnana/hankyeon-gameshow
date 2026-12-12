@@ -1,19 +1,31 @@
 // 한켠 게임쇼 · 방장(TV) 화면
 // 이 페이지가 PeerJS 호스트가 되어 게임 전체를 진행한다. 서버는 없다.
 // 모드 두 가지: 'xmas' 크리스마스 파티(밸런스 게임·캐치마인드, 기본값) / 'full' 전체 게임쇼(TMI·진실거짓 포함)
-// 흐름: 로비(입장하며 밸런스 질문을 전부 고름) → 게임 고르기 → 고른 게임 → 게임 고르기 → … → 끝내기
+// 흐름: 로비(입장: 이름 → 취향 3개 → 밸런스 질문 전부) → 게임 고르기 → 고른 게임 → 게임 고르기 → … → 끝내기
+//       로비·게임 고르기에서 "참가자 취향 보기" 화면(TV 공유용)을 열 수 있다.
+// 이 파일은 관리자 비밀번호를 통과한 뒤에 gate.js가 불러온다.
 import {
-  CONFIG, $, esc, parseLines, parseBalance, checkBalanceText, cleanText, normalize, chosung, maskWord,
+  CONFIG, $, $$, esc, parseBalance, checkBalanceText, checkWordsText, WORD_MAX, cleanText, normalize, chosung, maskWord,
   editDistance, shuffle, peerId, newPeer, keepAwake, letItSnow,
 } from './common.js';
 import { Board, COLORS, ERASER, SIZE } from './board.js';
 
-const WORDS_XMAS = parseLines(window.HANKYEON_WORDS_XMAS);
-const WORDS_ALL = [...new Set([...WORDS_XMAS, ...parseLines(window.HANKYEON_WORDS)])];
 const BALANCE_DEFAULT_TEXT = { xmas: String(window.HANKYEON_BALANCE_XMAS || '').trim(), full: String(window.HANKYEON_BALANCE || '').trim() };
+// 캐치마인드 제시어: 크리스마스 모드는 크리스마스·겨울·연말 묶음만, 전체 모드는 일반 묶음까지 쓴다.
+const WORDS_DEFAULT_TEXT = {
+  xmas: String(window.HANKYEON_WORDS_XMAS || '').trim(),
+  full: (String(window.HANKYEON_WORDS_XMAS || '').trim() + '\n\n' + String(window.HANKYEON_WORDS || '').trim()).trim(),
+};
 
 const SAVE_KEY = 'hankyeon-host-v2';
-const BAL_KEY = 'hankyeon-balance-custom-v1'; // 방장이 로비에서 고친 밸런스 질문(모드별)
+const BAL_KEY = 'hankyeon-balance-custom-v1'; // 관리자가 로비에서 고친 밸런스 질문(모드별)
+const WORDS_KEY = 'hankyeon-words-custom-v1'; // 관리자가 로비에서 고친 캐치마인드 제시어(모드별)
+const TASTE_MAX = 14; // 취향 한 칸의 글자 수(TV에 8명이 한 화면에 들어가는 길이)
+// 로비에서 고칠 수 있는 문항 두 가지
+const EDITS = {
+  balance: { key: BAL_KEY, defaults: BALANCE_DEFAULT_TEXT, check: checkBalanceText, min: 1 },
+  words: { key: WORDS_KEY, defaults: WORDS_DEFAULT_TEXT, check: checkWordsText, min: 3 },
+};
 const SAVE_MAX_AGE = 6 * 60 * 60 * 1000;
 const MODES = {
   xmas: { label: '🎄 크리스마스 파티', title: '솔로들의 미리 크리스마스', stages: ['balance', 'draw'] },
@@ -74,7 +86,7 @@ function freshState(code) {
     v: 2, code, nextId: 1,
     phase: 'lobby', stage: null,
     settings: { mode: 'xmas', tmiPer: 2, drawSec: 80, laps: 1, hint: true, work: false, sound: true },
-    players: [], // { id, key, name, score, connected, bal: {질문: 'a'|'b'}, profile, work }
+    players: [], // { id, key, name, score, connected, tastes: [취향 3개], bal: {질문: 'a'|'b'}, profile, work }
     balance: null, tmi: null, lie: null, draw: null,
     deadline: null, totalMs: 0,
     gains: {},
@@ -82,6 +94,7 @@ function freshState(code) {
     round: 0, // 지금까지 시작한 게임 수
     balShown: [], // TV에 이미 공개한 밸런스 질문
     usedWords: [],
+    show: null, // 취향 보기 화면: { from: 'lobby'|'menu', tab: 'tastes'|'bal' }
     resumeFrom: null, played: false,
   };
 }
@@ -109,34 +122,39 @@ const isXmas = () => G.settings.mode === 'xmas';
 const stages = () => MODES[G.settings.mode].stages;
 /** 게임 안내(제목·그림·설명) */
 const meta = (stage) => ({ ...META[stage], ...(isXmas() ? META_XMAS[stage] : null) });
-/** 캐치마인드 제시어 목록: 크리스마스 모드는 크리스마스·겨울·연말 제시어만 쓴다. */
-const wordPool = () => (isXmas() ? WORDS_XMAS : WORDS_ALL);
 
-// ── 밸런스 질문(방장이 로비에서 고칠 수 있다) ──
-function loadCustomBalance() {
+// ── 문항(관리자가 로비에서 고칠 수 있다): 밸런스 질문 · 캐치마인드 제시어 ──
+function loadCustom(kind) {
   try {
-    const v = JSON.parse(localStorage.getItem(BAL_KEY) || '{}');
+    const v = JSON.parse(localStorage.getItem(EDITS[kind].key) || '{}');
     return v && typeof v === 'object' ? v : {};
   } catch {
     return {};
   }
 }
-function customBalanceText(mode) {
-  const t = loadCustomBalance()[mode];
-  return typeof t === 'string' && checkBalanceText(t).items.length ? t : null;
+/** 관리자가 고쳐서 저장한 목록. 없거나 쓸 수 없으면 null(기본 목록을 쓴다). */
+function customText(kind, mode) {
+  const t = loadCustom(kind)[mode];
+  return typeof t === 'string' && EDITS[kind].check(t).items.length >= EDITS[kind].min ? t : null;
 }
-const balanceText = (mode = G.settings.mode) => customBalanceText(mode) ?? BALANCE_DEFAULT_TEXT[mode];
+const textOf = (kind, mode = G.settings.mode) => customText(kind, mode) ?? EDITS[kind].defaults[mode];
 let poolMemo = {};
+let wordMemo = {};
 /** 지금 모드의 밸런스 질문 전체. 참가자는 입장할 때 이 질문을 전부 고른다. */
 function balancePool(mode = G.settings.mode) {
-  if (!poolMemo[mode]) poolMemo[mode] = parseBalance(balanceText(mode));
+  if (!poolMemo[mode]) poolMemo[mode] = parseBalance(textOf('balance', mode));
   return poolMemo[mode];
+}
+/** 지금 모드의 캐치마인드 제시어 목록 */
+function wordPool(mode = G.settings.mode) {
+  if (!wordMemo[mode]) wordMemo[mode] = checkWordsText(textOf('words', mode)).items;
+  return wordMemo[mode];
 }
 const balKey = (q) => q.a + '|' + q.b;
 const balAnswered = (p) => balancePool().filter((q) => p.bal && p.bal[balKey(q)]).length;
 const balLeft = (p) => balancePool().length - balAnswered(p);
-/** 게임에 참여할 준비가 됐는지: 밸런스 질문을 전부 골랐고, (전체 모드는) 소개도 썼는지 */
-const ready = (p) => balLeft(p) === 0 && (isXmas() || !!p.profile);
+/** 게임에 참여할 준비가 됐는지: 취향 3개를 적고, 밸런스 질문을 전부 골랐고, (전체 모드는) 소개도 썼는지 */
+const ready = (p) => !!p.tastes && balLeft(p) === 0 && (isXmas() || !!p.profile);
 const rankOf = (p) => 1 + G.players.filter((x) => x.score > p.score).length;
 
 function gain(id, pts) {
@@ -240,6 +258,7 @@ function onConnection(conn) {
     p.lastSeen = Date.now();
     switch (m.t) {
       case 'pong': break;
+      case 'tastes': onTastes(p, m); break;
       case 'bal': onBal(p, m); break;
       case 'profile': onProfile(p, m); break;
       case 'vote': onVote(p, m); break;
@@ -263,12 +282,15 @@ function dropConn(conn) {
   if (!p || conns.get(p.id) !== conn) return;
   conns.delete(p.id);
   p.connected = false;
-  // 시작 전 로비에서 아무것도 안 고르고 나간 사람은 자리를 비운다.
-  if (G.phase === 'lobby' && !G.played && !p.profile && !Object.keys(p.bal || {}).length) removePlayer(p);
+  // 시작 전 로비에서 아무것도 안 적고 나간 사람은 자리를 비운다.
+  if (G.phase === 'lobby' && !G.played && untouched(p)) removePlayer(p);
   sync();
   maybeAllVoted();
   maybeAllGuessed();
 }
+
+/** 이름만 넣고 아직 아무것도 적지 않은 사람 */
+const untouched = (p) => !p.tastes && !p.profile && !Object.keys(p.bal || {}).length;
 
 function removePlayer(p) {
   const c = conns.get(p.id);
@@ -303,7 +325,7 @@ function onJoin(conn, m) {
       if (!gone) return reject(conn, 'full');
       removePlayer(gone);
     }
-    p = { id: G.nextId++, key, name, score: 0, connected: false, bal: {}, profile: null, work: 0 };
+    p = { id: G.nextId++, key, name, score: 0, connected: false, tastes: null, bal: {}, profile: null, work: 0 };
     G.players.push(p);
     joinDrawOrder(p);
     sfx.join();
@@ -322,6 +344,16 @@ function onJoin(conn, m) {
   send(p, { t: 'joined', id: p.id, name: p.name });
   sync();
   if (isDrawing(p)) send(p, { t: 'strokes', list: board.strokes });
+}
+
+/** 입장할 때 적는 "내 취향 3개". 3칸이 모두 차 있어야 받는다. 나중에 고쳐 보내도 된다. */
+function onTastes(p, m) {
+  const list = (Array.isArray(m.list) ? m.list : []).slice(0, 3).map((x) => cleanText(x, TASTE_MAX)).filter(Boolean);
+  if (list.length !== 3) return send(p, { t: 'tastesErr' });
+  const was = ready(p);
+  p.tastes = list;
+  if (!was && ready(p)) { sfx.ok(); joinDrawOrder(p); }
+  sync();
 }
 
 /** 입장할 때 고르는 밸런스 답. 질문 글자로 받아서, 목록이 바뀌어도 엉뚱한 질문에 들어가지 않게 한다. */
@@ -703,6 +735,25 @@ function endShow() {
   sync();
 }
 
+// ── 참가자 취향 보기(TV 공유용 화면). 로비나 게임 고르기에서 열고, 닫으면 왔던 곳으로 돌아간다 ──
+function openTastes() {
+  if (G.phase !== 'lobby' && G.phase !== 'menu') return;
+  G.show = { from: G.phase, tab: 'tastes' };
+  $('#editor').hidden = true;
+  G.phase = 'tastes';
+  G.stage = null;
+  G.deadline = null;
+  G.gains = {};
+  sync();
+}
+
+function closeTastes() {
+  if (G.phase !== 'tastes') return;
+  G.phase = G.show && G.show.from === 'menu' ? 'menu' : 'lobby';
+  G.show = null;
+  sync();
+}
+
 /** 게임 고르기에서 로비로 돌아간다(설정·질문 편집용). 참가자와 답은 그대로 둔다. */
 function backToLobby() {
   if (G.phase !== 'menu') return;
@@ -838,7 +889,7 @@ function stateFor(p) {
     phase: G.phase,
     stage: G.stage,
     scored: ['tmi', 'lie', 'draw'].includes(G.stage) && G.phase !== 'intro',
-    you: { id: p.id, name: p.name, score: p.score, done: ready(p), balLeft: left, profile: !!p.profile },
+    you: { id: p.id, name: p.name, score: p.score, done: ready(p), tastes: p.tastes || null, balLeft: left, profile: !!p.profile },
     players: G.players.map((x) => ({ id: x.id, name: x.name, on: x.connected, done: ready(x) })),
     remainMs: G.deadline ? Math.max(0, G.deadline - Date.now()) : null,
     totalMs: G.totalMs,
@@ -896,12 +947,15 @@ function slotView(p) {
   const total = balancePool().length;
   const n = balAnswered(p);
   const st = !p.connected ? ['off', '연결 끊김']
-    : n < total ? ['writing', `고르는 중 ${n}/${total}`]
-      : !isXmas() && !p.profile ? ['writing', '소개 쓰는 중 ✍️']
-        : ['ready', isXmas() ? '입장 완료 ✅' : '준비 완료 ✅'];
+    : !p.tastes ? ['writing', '취향 쓰는 중 ✍️']
+      : n < total ? ['writing', `고르는 중 ${n}/${total}`]
+        : !isXmas() && !p.profile ? ['writing', '소개 쓰는 중 ✍️']
+          : ['ready', isXmas() ? '입장 완료 ✅' : '준비 완료 ✅'];
+  // 진행 막대: 취향(1칸) + 밸런스 질문 수
+  const pct = Math.round((((p.tastes ? 1 : 0) + n) / (total + 1)) * 100);
   return {
     who: String(p.id), cls: st[0],
-    html: `<b>${esc(p.name)}</b><span>${st[1]}</span><i class="slot-bar"><i style="width:${total ? Math.round((n / total) * 100) : 0}%"></i></i>`,
+    html: `<b>${esc(p.name)}</b><span>${st[1]}</span><i class="slot-bar"><i style="width:${pct}%"></i></i>`,
   };
 }
 
@@ -931,21 +985,25 @@ function renderLobby() {
   $('#modeSeg').innerHTML = Object.entries(MODES).map(([k, m]) =>
     `<button class="${G.settings.mode === k ? 'on' : ''}" data-act="mode" data-v="${k}">${m.label}</button>`).join('');
   $('#lobbyNote').innerHTML = isXmas()
-    ? `QR로 들어와 <b>이름</b>을 적고 <b>밸런스 질문 ${nq}개</b>를 모두 고르면 입장 완료!`
-    : `입장하면 <b>밸런스 질문 ${nq}개</b>를 고르고, <b>TMI 질문 5개</b>와 <b>문장 3개</b>(진실 2 + 거짓 1)를 적어요.`;
-  const custom = !!customBalanceText(G.settings.mode);
+    ? `QR로 들어와 <b>이름</b> → <b>취향 3개</b> → <b>밸런스 질문 ${nq}개</b>를 모두 고르면 입장 완료!`
+    : `입장: <b>이름</b> → <b>취향 3개</b> → <b>밸런스 ${nq}개</b> → <b>TMI 5개</b>·<b>문장 3개</b>(진실 2 + 거짓 1)`;
+  const custom = !!customText('balance', G.settings.mode);
+  const customW = !!customText('words', G.settings.mode);
+  const nTaste = G.players.filter((p) => p.tastes).length;
+  $('#tastesBtn').innerHTML = `🎁 참가자 취향 보기 <small>${nTaste}명 작성</small>`;
   $('#settings').innerHTML = SETTINGS.filter((s) => !s.only || s.only === G.settings.mode).map((s) => `
     <div class="set-row"><span class="set-label">${s.label}</span><span class="seg">${s.opts.map(([v, l]) =>
       `<button class="${G.settings[s.k] === v ? 'on' : ''}" data-act="set" data-k="${s.k}" data-v='${JSON.stringify(v)}'>${l}</button>`).join('')}</span></div>`).join('')
-    + `<div class="set-row"><span class="set-label">밸런스 질문</span>
-        <button id="editBalanceBtn" class="edit-btn ${custom ? 'custom' : ''}" data-act="ed-open">✏️ 밸런스 질문 편집 <small>${nq}개 · ${custom ? '직접 고침' : '기본'}</small></button></div>`;
+    + `<div class="set-row set-edit"><span class="set-label">문항 편집</span><span class="edit-btns">
+        <button id="editBalanceBtn" class="edit-btn ${custom ? 'custom' : ''}" data-act="ed-open" data-v="balance">✏️ 밸런스 질문 <small>${nq}개 · ${custom ? '직접 고침' : '기본'}</small></button>
+        <button id="editWordsBtn" class="edit-btn ${customW ? 'custom' : ''}" data-act="ed-open" data-v="words">✏️ 캐치마인드 제시어 <small>${wordPool().length}개 · ${customW ? '직접 고침' : '기본'}</small></button></span></div>`;
   const on = connected();
   const busy = on.filter((p) => !ready(p)).length;
   $('#startBtn').textContent = G.played ? '게임 고르기로 ▶' : isXmas() ? '파티 게임 시작 ▶' : '게임쇼 시작 ▶';
   $('#startBtn').disabled = on.length < 2;
   $('#startNote').textContent = on.length < 2
     ? '2명 이상 들어오면 시작할 수 있어요. (3명 이상을 추천해요)'
-    : busy ? `아직 ${busy}명이 고르는 중이에요. 다 끝난 뒤에 시작하는 걸 추천해요. (늦게 온 사람은 중간 합류 가능)`
+    : busy ? `아직 ${busy}명이 입장하는 중이에요. 다 끝난 뒤에 시작하는 걸 추천해요. (늦게 온 사람은 중간 합류 가능)`
       : `${on.length}명 모두 준비 완료! 다 모였으면 시작해 주세요.`;
 }
 
@@ -1025,7 +1083,8 @@ function viewMenu() {
     <div class="games n${list.length}">${cards}</div>
     <p class="menu-wait">${busy.length ? `📱 아직 입장 중: ${busy.map((p) => `<b>${esc(p.name)}</b>`).join(', ')} — 다 고르면 바로 합류해요` : `참가자 ${connected().length}명 모두 준비 완료`}</p>
     <div class="menu-foot">
-      <button class="btn btn-ghost" data-act="lobby">⚙ 로비로 (설정·질문 편집)</button>
+      <button class="btn taste-btn" data-act="tastes">🎁 참가자 취향 보기</button>
+      <button class="btn btn-ghost" data-act="lobby">⚙ 로비로 (설정·문항 편집)</button>
       <button class="btn btn-ghost" data-act="fullscreen">전체 화면</button>
       <button class="btn btn-end" data-act="end">끝내기</button>
     </div>
@@ -1110,6 +1169,52 @@ function viewLie(reveal) {
   return `${head}<div class="lie-list">${items}</div>${foot}`;
 }
 
+/**
+ * 참가자 취향 보기: 노트북 화면을 TV로 공유해 다 같이 보는 화면.
+ * 이름 + 취향 3개를 8명까지 한 화면에 크게 보여 준다. 탭을 바꾸면 밸런스 답 표를 본다.
+ */
+function viewTastes() {
+  const tab = G.show && G.show.tab === 'bal' ? 'bal' : 'tastes';
+  const ps = G.players;
+  const done = ps.filter((p) => p.tastes).length;
+  const head = `<div class="tt-head">
+      <h1>${tab === 'bal' ? '⚖️ 우리의 밸런스 답' : '🎁 우리의 취향'}</h1>
+      <span class="tt-count">${tab === 'bal' ? `질문 ${balancePool().length}개` : `${done}/${ps.length}명 작성`}</span>
+      <span class="tt-gap"></span>
+      <span class="seg tt-tabs">
+        <button class="${tab === 'tastes' ? 'on' : ''}" data-act="tt-tab" data-v="tastes">취향 3개</button>
+        <button class="${tab === 'bal' ? 'on' : ''}" data-act="tt-tab" data-v="bal">밸런스 답</button>
+      </span>
+      <button class="btn btn-ghost btn-sm" data-act="fullscreen">전체 화면</button>
+      <button class="btn btn-primary tt-back" data-act="tt-close">↩ ${G.show && G.show.from === 'menu' ? '게임 고르기로' : '로비로'}</button>
+    </div>`;
+  if (!ps.length) return `${head}<p class="tt-empty">아직 들어온 사람이 없어요.<br>방 코드 <b>${esc(G.code)}</b></p>`;
+  if (tab === 'bal') return head + viewBalTable();
+  const n = ps.length;
+  const cols = n <= 4 ? 2 : n <= 6 ? 3 : 4;
+  return `${head}<div class="tt-grid n${cols * 2}">${ps.map((p, i) => `
+    <div class="tt-card ${(i + Math.floor(i / cols)) % 2 ? 'alt' : ''} ${p.tastes ? '' : 'wait'}">
+      <div class="tt-name">${esc(p.name)}</div>
+      ${p.tastes
+    ? `<ol>${p.tastes.map((t) => `<li class="${sizeClass(t, [[6, 'xl'], [8, 'lg'], [99, 'md']])}"><span>${esc(t)}</span></li>`).join('')}</ol>`
+    : '<p class="tt-wait">취향 쓰는 중 ✍️</p>'}
+    </div>`).join('')}</div>`;
+}
+
+/** 밸런스 답 표: 질문(세로) × 참가자(가로). 게임 전에 열면 답이 미리 보이니 탭 이름으로만 들어간다. */
+function viewBalTable() {
+  const pool = balancePool();
+  const ps = G.players;
+  const size = pool.length <= 12 ? '' : pool.length <= 16 ? 'sm' : 'xs';
+  return `<div class="tb ${size}" style="--n:${ps.length}">
+    <div class="tb-row tb-top"><span class="tb-q"><i class="tb-key a">A</i>왼쪽<i class="tb-key b">B</i>오른쪽</span>${ps.map((p) => `<span class="tb-p">${esc(p.name)}</span>`).join('')}</div>
+    ${pool.map((q, j) => `<div class="tb-row"><span class="tb-q"><em>${j + 1}</em><b class="a">${esc(q.a)}</b><i>vs</i><b class="b">${esc(q.b)}</b></span>${ps.map((p) => {
+    const v = p.bal && p.bal[balKey(q)];
+    return `<span class="tb-c ${v || 'none'}">${v ? v.toUpperCase() : '·'}</span>`;
+  }).join('')}</div>`).join('')}
+  </div>`;
+}
+
 /** 마무리 화면. 순위나 시상 없이 인사만 한다. */
 function viewEnd() {
   return `<div class="bye">
@@ -1129,11 +1234,12 @@ function renderDyn() {
   const key = [G.phase, G.stage, it ? G[G.stage].idx : ''].join(':');
   const el = $('#dynView');
   // 화면 종류가 그대로면 통째로 다시 그리지 않는다(등장 애니메이션이 반복되지 않게).
-  if (key !== dynKeyShown || G.phase === 'resume' || G.phase === 'menu') {
+  if (key !== dynKeyShown || ['resume', 'menu', 'tastes'].includes(G.phase)) {
     dynKeyShown = key;
     let html = '';
     if (G.phase === 'intro') html = viewIntro();
     else if (G.phase === 'menu') html = viewMenu();
+    else if (G.phase === 'tastes') html = viewTastes();
     else if (G.phase === 'resume') html = viewResume();
     else if (G.phase === 'end') html = viewEnd();
     else if (G.stage === 'balance') html = viewBalance(G.phase === 'reveal');
@@ -1188,7 +1294,7 @@ function pushFeed(html, cls) {
 
 function renderWork() {
   const el = $('#workCounter');
-  const show = G.settings.work && G.phase !== 'lobby' && G.phase !== 'end';
+  const show = G.settings.work && !['lobby', 'end', 'tastes'].includes(G.phase);
   el.hidden = !show;
   document.body.classList.toggle('has-work', show);
   if (!show) return;
@@ -1285,6 +1391,15 @@ document.addEventListener('click', (e) => {
     if (G.phase === 'end') gotoMenu();
   } else if (act === 'lobby') {
     backToLobby();
+  } else if (act === 'tastes') {
+    openTastes();
+  } else if (act === 'tt-close') {
+    closeTastes();
+  } else if (act === 'tt-tab') {
+    if (G.phase !== 'tastes' || !G.show) return;
+    G.show.tab = b.dataset.v === 'bal' ? 'bal' : 'tastes';
+    save();
+    render();
   } else if (act === 'set') {
     if (G.phase !== 'lobby') return;
     G.settings[b.dataset.k] = JSON.parse(b.dataset.v);
@@ -1295,7 +1410,9 @@ document.addEventListener('click', (e) => {
     renderLobbyStatic(); // QR 주소가 모드에 따라 달라진다
     sync();
   } else if (act === 'ed-open') {
-    openEditor();
+    openEditor(b.dataset.v);
+  } else if (act === 'ed-tab') {
+    switchEditor(b.dataset.v);
   } else if (act === 'ed-save') {
     saveEditor();
   } else if (act === 'ed-reset') {
@@ -1325,37 +1442,87 @@ document.addEventListener('click', (e) => {
   }
 });
 
-// ───────────────────────── 밸런스 질문 편집 ─────────────────────────
+// ───────────────────────── 문항 편집(밸런스 질문 · 캐치마인드 제시어) ─────────────────────────
+let edKind = 'balance';
+const ED_TEXT = {
+  balance: {
+    title: '✏️ 밸런스 질문 편집', name: '밸런스 질문', placeholder: '예) 레드 와인 vs 화이트 와인',
+    help: '한 줄에 질문 하나, <b>A vs B</b> 형식으로 적어 주세요. <b>#</b>으로 시작하는 줄은 쓰지 않아요(예비 질문은 #만 지우면 켜져요).<br>참가자는 입장할 때 여기 있는 질문을 <b>전부</b> 고릅니다. 저장하면 이 노트북 브라우저에 남아 다음에도 그대로 쓰여요.',
+  },
+  words: {
+    title: '✏️ 제시어 편집', name: '캐치마인드 제시어', placeholder: '예) 눈사람',
+    help: `한 줄에 제시어 하나(<b>${WORD_MAX}자까지</b>). <b>#</b>으로 시작하는 줄은 쓰지 않아요. 그리기 쉬운 낱말이 좋아요.<br>그리는 사람에게 이 중 <b>3개</b>가 무작위로 나와 하나를 고릅니다. 저장하면 이 노트북 브라우저에 남아 다음에도 그대로 쓰여요.`,
+  },
+};
+
 function editorCheck() {
-  const res = checkBalanceText($('#edText').value);
+  const res = EDITS[edKind].check($('#edText').value);
   const st = $('#edStatus');
+  const badList = () => `<ul>${res.bad.slice(0, 5).map((x) => `<li>${x.line}번째 줄: “${esc(x.text)}”</li>`).join('')}${res.bad.length > 5 ? `<li>… 외 ${res.bad.length - 5}줄</li>` : ''}</ul>`;
   if (res.bad.length) {
     st.className = 'ed-status bad';
-    st.innerHTML = `⚠️ 형식이 틀린 줄이 ${res.bad.length}개 있어요. <b>A vs B</b>처럼 가운데에 <b>vs</b>를 넣어 주세요.<ul>${
-      res.bad.slice(0, 5).map((x) => `<li>${x.line}번째 줄: “${esc(x.text)}”</li>`).join('')}${res.bad.length > 5 ? `<li>… 외 ${res.bad.length - 5}줄</li>` : ''}</ul>`;
-  } else if (!res.items.length) {
+    st.innerHTML = (edKind === 'balance'
+      ? `⚠️ 형식이 틀린 줄이 ${res.bad.length}개 있어요. <b>A vs B</b>처럼 가운데에 <b>vs</b>를 넣어 주세요.`
+      : `⚠️ 쓸 수 없는 줄이 ${res.bad.length}개 있어요. 제시어는 <b>${WORD_MAX}자까지</b>, 글자나 숫자가 들어가야 해요.`) + badList();
+  } else if (res.items.length < EDITS[edKind].min) {
     st.className = 'ed-status bad';
-    st.textContent = '⚠️ 질문이 하나도 없어요. 한 줄에 하나씩 적어 주세요.';
-  } else {
+    st.textContent = edKind === 'balance' ? '⚠️ 질문이 하나도 없어요. 한 줄에 하나씩 적어 주세요.' : `⚠️ 제시어가 ${EDITS.words.min}개 이상 필요해요. 한 줄에 하나씩 적어 주세요.`;
+  } else if (edKind === 'balance') {
     st.className = 'ed-status ok';
     st.textContent = `✅ 질문 ${res.items.length}개 · 참가자는 입장할 때 ${res.items.length}개를 모두 골라요`
       + (res.items.length > 15 ? ' · 15개가 넘으면 입장이 오래 걸려요' : '')
       + (res.long ? ` · 글자가 긴 질문 ${res.long}개는 TV에서 글씨가 작아져요` : '');
+  } else {
+    st.className = 'ed-status ok';
+    st.textContent = `✅ 제시어 ${res.items.length}개`
+      + (res.items.length < 20 ? ' · 20개보다 적으면 한 판 더 할 때 같은 제시어가 다시 나올 수 있어요' : '');
   }
   return res;
 }
 
-function openEditor() {
-  if (G.phase !== 'lobby') return;
-  $('#edMode').textContent = MODES[G.settings.mode].label + ' 모드';
-  $('#edText').value = balanceText();
-  $('#edText').dataset.orig = $('#edText').value;
-  const n = answeredCount();
+const editorDirty = () => $('#edText').value !== $('#edText').dataset.orig;
+
+/** 편집 칸에 지금 탭(밸런스 질문·제시어)의 목록을 채운다. */
+function loadEditorTab() {
+  const ta = $('#edText');
+  const tx = ED_TEXT[edKind];
+  ta.value = textOf(edKind);
+  ta.dataset.orig = ta.value;
+  ta.placeholder = tx.placeholder;
+  ta.scrollTop = 0;
+  $('#edTitle').textContent = tx.title;
+  $('#edHelp').innerHTML = tx.help;
+  $('.ed-box').setAttribute('aria-label', tx.name + ' 편집');
+  $$('#edTabs button').forEach((b) => b.classList.toggle('on', b.dataset.v === edKind));
+  const n = edKind === 'balance' ? answeredCount() : 0;
   $('#edWarn').hidden = !n;
   $('#edWarn').textContent = `⚠️ 이미 ${n}명이 답을 골랐어요. 그대로 둔 질문의 답은 유지되고, 새로 넣거나 고친 질문만 휴대폰에서 다시 고르게 돼요.`;
-  $('#editor').hidden = false;
   editorCheck();
-  $('#edText').focus();
+}
+
+function openEditor(kind) {
+  if (G.phase !== 'lobby') return;
+  edKind = EDITS[kind] ? kind : 'balance';
+  $('#edMode').textContent = MODES[G.settings.mode].label + ' 모드';
+  $('#editor').hidden = false;
+  loadEditorTab();
+  focusEditor();
+}
+
+/** 편집 칸에 초점을 주되, 목록의 맨 위가 보이게 한다. */
+function focusEditor() {
+  const ta = $('#edText');
+  ta.focus();
+  ta.setSelectionRange(0, 0);
+  ta.scrollTop = 0;
+}
+
+function switchEditor(kind) {
+  if (!EDITS[kind] || kind === edKind) return;
+  if (editorDirty() && !confirm('저장하지 않은 내용이 있어요. 버리고 다른 목록으로 갈까요?')) return;
+  edKind = kind;
+  loadEditorTab();
+  focusEditor();
 }
 
 const answeredCount = () => G.players.filter((p) => Object.keys(p.bal || {}).length).length;
@@ -1367,16 +1534,21 @@ function applyBalanceChange() {
   G.balShown = G.balShown.filter((k) => keys.has(k));
 }
 
+/** 저장·되돌리기 뒤에 바뀐 목록을 게임에 반영한다. */
+function applyEdit() {
+  if (edKind === 'balance') applyBalanceChange();
+  else wordMemo = {};
+}
+
 function closeEditor(force) {
-  const ta = $('#edText');
-  if (!force && ta.value !== ta.dataset.orig && !confirm('저장하지 않은 내용이 있어요. 그냥 닫을까요?')) return;
+  if (!force && editorDirty() && !confirm('저장하지 않은 내용이 있어요. 그냥 닫을까요?')) return;
   $('#editor').hidden = true;
 }
 
 function saveEditor() {
   const ta = $('#edText');
   const res = editorCheck();
-  if (res.bad.length || !res.items.length) {
+  if (res.bad.length || res.items.length < EDITS[edKind].min) {
     // 틀린 줄이 있으면 저장하지 않고, 첫 번째 틀린 줄을 선택해 보여 준다.
     const st = $('#edStatus');
     st.classList.remove('shake');
@@ -1390,34 +1562,36 @@ function saveEditor() {
     }
     return;
   }
-  // 이미 답한 사람이 있는데 질문이 새로 생기면, 그 사람들이 다시 골라야 하므로 한 번 더 확인한다.
-  const oldKeys = new Set(balancePool().map(balKey));
-  const added = res.items.filter((q) => !oldKeys.has(balKey(q))).length;
-  const n = answeredCount();
-  if (n && added && !confirm(`이미 ${n}명이 답을 골랐어요.\n새로 넣거나 고친 질문 ${added}개는 참가자 휴대폰에서 다시 고르게 됩니다. 저장할까요?`)) return;
-  const all = loadCustomBalance();
+  if (edKind === 'balance') {
+    // 이미 답한 사람이 있는데 질문이 새로 생기면, 그 사람들이 다시 골라야 하므로 한 번 더 확인한다.
+    const oldKeys = new Set(balancePool().map(balKey));
+    const added = res.items.filter((q) => !oldKeys.has(balKey(q))).length;
+    const n = answeredCount();
+    if (n && added && !confirm(`이미 ${n}명이 답을 골랐어요.\n새로 넣거나 고친 질문 ${added}개는 참가자 휴대폰에서 다시 고르게 됩니다. 저장할까요?`)) return;
+  }
+  const all = loadCustom(edKind);
   const text = ta.value.trim();
   // 기본 목록과 똑같으면 따로 저장하지 않는다(나중에 기본 목록이 바뀌면 따라가게).
-  if (text === BALANCE_DEFAULT_TEXT[G.settings.mode]) delete all[G.settings.mode];
+  if (text === EDITS[edKind].defaults[G.settings.mode]) delete all[G.settings.mode];
   else all[G.settings.mode] = text;
   try {
-    localStorage.setItem(BAL_KEY, JSON.stringify(all));
+    localStorage.setItem(EDITS[edKind].key, JSON.stringify(all));
   } catch {
     return alert('저장하지 못했어요. 브라우저의 저장 공간(쿠키·사이트 데이터) 설정을 확인해 주세요.');
   }
-  applyBalanceChange();
+  applyEdit();
   closeEditor(true);
   sync();
 }
 
 function resetEditor() {
-  if (!confirm('밸런스 질문을 기본 목록으로 되돌릴까요? 직접 고친 내용은 지워져요.'
-    + (answeredCount() ? '\n(이미 답한 참가자는 달라진 질문만 다시 고르게 돼요.)' : ''))) return;
-  const all = loadCustomBalance();
+  if (!confirm(`${ED_TEXT[edKind].name}을(를) 기본 목록으로 되돌릴까요? 직접 고친 내용은 지워져요.`
+    + (edKind === 'balance' && answeredCount() ? '\n(이미 답한 참가자는 달라진 질문만 다시 고르게 돼요.)' : ''))) return;
+  const all = loadCustom(edKind);
   delete all[G.settings.mode];
-  try { localStorage.setItem(BAL_KEY, JSON.stringify(all)); } catch { /* 무시 */ }
-  applyBalanceChange();
-  $('#edText').value = BALANCE_DEFAULT_TEXT[G.settings.mode];
+  try { localStorage.setItem(EDITS[edKind].key, JSON.stringify(all)); } catch { /* 무시 */ }
+  applyEdit();
+  $('#edText').value = EDITS[edKind].defaults[G.settings.mode];
   $('#edText').dataset.orig = $('#edText').value;
   editorCheck();
   sync();
@@ -1438,14 +1612,14 @@ document.addEventListener('keydown', (e) => {
   if (e.code === 'Escape' && !$('#editor').hidden) return closeEditor();
   if (e.repeat || e.target.closest('input, textarea, select')) return;
   if (e.code === 'Space' || e.code === 'ArrowRight' || e.code === 'Enter') {
-    if (['lobby', 'menu', 'end'].includes(G.phase)) return; // 로비·게임 고르기·마무리 화면에서는 실수 방지를 위해 버튼으로만
+    if (['lobby', 'menu', 'tastes', 'end'].includes(G.phase)) return; // 로비·게임 고르기·취향 보기·마무리 화면에서는 실수 방지를 위해 버튼으로만
     e.preventDefault();
     hostNext();
   }
 });
 
 window.addEventListener('beforeunload', (e) => {
-  if (G.phase !== 'lobby' && G.phase !== 'end') { e.preventDefault(); e.returnValue = ''; }
+  if (!['lobby', 'end', 'tastes'].includes(G.phase)) { e.preventDefault(); e.returnValue = ''; }
 });
 document.addEventListener('visibilitychange', keepAwake);
 
@@ -1466,7 +1640,8 @@ function init() {
     if (!MODES[G.settings.mode]) G.settings.mode = 'xmas';
     G.counts = G.counts || {};
     G.balShown = G.balShown || [];
-    if (G.phase === 'lobby' && !G.played) G.players = G.players.filter((p) => p.profile || Object.keys(p.bal || {}).length);
+    if (G.phase === 'tastes' && !G.show) G.phase = G.played ? 'menu' : 'lobby';
+    if (G.phase === 'lobby' && !G.played) G.players = G.players.filter((p) => !untouched(p));
   } else {
     G = freshState(makeCode());
   }

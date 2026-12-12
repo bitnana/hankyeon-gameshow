@@ -10,6 +10,11 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; cha
 
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+/** config.js 에 적힌 관리자 비밀번호(테스트가 값을 따로 외워 두지 않게 파일에서 읽는다) */
+export const ADMIN_PASSWORD = (fs.readFileSync(path.join(ROOT, 'config.js'), 'utf8').match(/adminPassword:\s*'([^']*)'/) || [])[1] ?? '';
+/** 관리자 비밀번호를 이미 통과한 상태로 만든다(브라우저 컨텍스트에 한 번 걸어 둔다). */
+export const unlockAdmin = (ctx) => ctx.addInitScript((pw) => { try { sessionStorage.setItem('hankyeon-admin-v1', pw); } catch { /* 무시 */ } }, ADMIN_PASSWORD);
+
 /** 테스트 한 벌(서버 + 브라우저 + 결과표)을 준비한다. shots: 스크린샷을 둘 폴더(저장소 기준) */
 export async function setup({ port, shots }) {
   const BASE = `http://localhost:${port}`;
@@ -61,8 +66,10 @@ export async function setup({ port, shots }) {
     return { ctx, page };
   }
 
-  async function newHost() {
+  /** 방장(TV) 창. locked: true 면 관리자 비밀번호를 통과하지 않은 새 브라우저처럼 연다. */
+  async function newHost({ locked = false } = {}) {
     const ctx = await browser.newContext({ viewport: { width: 1920, height: 1080 }, locale: 'ko-KR' });
+    if (!locked) await unlockAdmin(ctx);
     const page = await ctx.newPage();
     watch(page, 'TV');
     return { ctx, page };
@@ -106,4 +113,14 @@ export async function answerBalance(page, pick, limit = Infinity) {
     n++;
   }
   return n;
+}
+
+/**
+ * 휴대폰 입장 화면에서 "내 취향 3개"를 적고 다음으로 넘긴다.
+ * (이름을 넣은 직후에 부른다. 끝나면 밸런스 질문 화면으로 넘어간다.)
+ */
+export async function fillTastes(page, list) {
+  await page.waitForSelector('#tasteForm', { timeout: 30000 });
+  for (const [i, text] of list.entries()) await page.fill(`[data-taste="${i}"]`, text);
+  await page.click('#tasteGo:not([disabled])');
 }

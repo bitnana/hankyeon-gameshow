@@ -1,14 +1,19 @@
 // 한켠 게임쇼 · 참가자(휴대폰) 화면
 // 방장(TV)이 보내 주는 상태(state)에 맞춰 화면을 그리고, 누른 것을 방장에게 보낸다.
+// 입장 순서(고정): 이름 → 내 취향 3개 → 밸런스 질문 전부 → (전체 모드만 소개) → 대기 → 게임
 import { $, $$, esc, parseLines, cleanText, shuffle, peerId, newPeer, keepAwake, letItSnow } from './common.js';
 import { Board, COLORS, COLOR_NAMES, ERASER, SIZE } from './board.js';
 
 const TMI_POOL = parseLines(window.HANKYEON_TMI);
 const ME_KEY = 'hankyeon-me-v1';
 const DRAFT_KEY = 'hankyeon-draft-v1';
+const TASTE_KEY = 'hankyeon-tastes-v1';
 const TMI_COUNT = 5;
+const TASTE_MAX = 14;
+const TASTE = Object.assign({ guide: '요즘 좋아하는 것 3가지를 짧게 적어 주세요.', examples: ['겨울 바다 산책', '매운 떡볶이', '90년대 발라드'] }, window.HANKYEON_TASTE || {});
 const params = new URLSearchParams(location.search);
-const room = (params.get('room') || '').replace(/\D/g, '').slice(0, 4);
+// 방 코드: QR로 들어오면 주소에 들어 있고, 주소로 직접 들어오면 첫 화면에서 이름과 함께 입력한다.
+let room = (params.get('room') || '').replace(/\D/g, '').slice(0, 4);
 // 방에 들어가기 전에는 주소의 t 값으로 꾸밈을 정한다(t=f 전체 게임쇼). 들어간 뒤에는 방장이 알려 준 모드를 따른다.
 const urlXmas = params.get('t') !== 'f';
 const app = $('#app');
@@ -37,6 +42,13 @@ let draft = readJson(DRAFT_KEY);
 if (!draft || !Array.isArray(draft.qs) || draft.qs.length !== TMI_COUNT || Date.now() - draft.at > 24 * 3600e3) draft = newDraft();
 const saveDraft = () => writeJson(DRAFT_KEY, draft);
 
+// 내 취향 3개(쓰는 중인 글자를 휴대폰에 남겨 새로고침해도 이어 쓴다)
+let tasteDraft = readJson(TASTE_KEY);
+if (!tasteDraft || !Array.isArray(tasteDraft.list) || tasteDraft.list.length !== 3 || Date.now() - tasteDraft.at > 24 * 3600e3) tasteDraft = { at: Date.now(), list: ['', '', ''], sentRoom: null };
+const saveTastes = () => writeJson(TASTE_KEY, tasteDraft);
+const tasteList = () => tasteDraft.list.map((x) => cleanText(x, TASTE_MAX));
+const tasteCount = () => tasteList().filter(Boolean).length;
+
 // ───────────────────────── 상태 ─────────────────────────
 let mode = 'form'; // 'form' 이름 입력 | 'live' 방에 연결(시도) 중
 let S = null; // 방장이 보낸 최신 상태
@@ -55,6 +67,7 @@ let totalMs = 0;
 let viewKey = null;
 let unmount = null;
 let editing = false;
+let tasteEditing = false; // 대기 화면에서 "내 취향 고치기"를 누른 상태
 let pad = null;
 let pendingStrokes = null;
 const local = { item: '', acted: false, log: [], clearArmed: 0 };
@@ -177,6 +190,13 @@ function onData(m) {
       if (pad) pad.board.load(m.list);
       else pendingStrokes = m.list;
       break;
+    case 'tastesErr':
+      tasteDraft.sentRoom = null;
+      saveTastes();
+      toast('취향 3개가 제대로 전달되지 않았어요. 다시 확인해 주세요.');
+      viewKey = null;
+      render();
+      break;
     case 'profileErr':
       draft.sentRoom = null;
       saveDraft();
@@ -207,9 +227,10 @@ function profilePayload() {
 
 function afterState() {
   // 방장 화면이 새로 열려 내 답이 사라졌으면, 예전에 보낸 답을 자동으로 다시 보낸다.
+  if (!S.you.tastes && tasteDraft.sentRoom === room && tasteCount() === 3) send({ t: 'tastes', list: tasteList() });
   if (S.mode === 'full' && !S.you.profile && draft.sentRoom === room && !editing) send(profilePayload());
   syncBal();
-  if (S.phase !== 'lobby') { balEditing = false; editing = false; }
+  if (S.phase !== 'lobby') { balEditing = false; editing = false; tasteEditing = false; }
   const turnKey = [S.stage, S.q && S.q.n].join(':');
   if (local.item !== turnKey) {
     local.item = turnKey;
@@ -286,36 +307,69 @@ const hero = (inner) => `<div class="hero">${isXmas()
   : '<div class="logo"><span>한켠</span> TMI 게임쇼</div>'}${inner}</div>`;
 const tv = '<p class="tv-hint">📺 TV 화면을 봐 주세요</p>';
 
-function viewRoom() {
-  return hero(`
-    <p class="sub">TV에 보이는 <b>방 코드 4자리</b>를 입력해 주세요</p>
-    <form id="roomForm" class="stack">
-      <input id="roomInput" class="code-input" inputmode="numeric" pattern="[0-9]*" maxlength="4" placeholder="0000" autocomplete="off">
-      <button class="btn btn-primary btn-block">들어가기</button>
-    </form>`);
-}
-
+/** 맨 처음 화면: 이름 입력(주소에 방 코드가 없으면 방 코드도). 맨 아래에 관리자 모드 버튼. */
 function viewForm() {
   return hero(`
-    <p class="sub">방 코드 <b>${esc(room)}</b></p>
     <form id="nameForm" class="stack">
       <label for="nameInput">오늘 불릴 이름 <small>(8자까지)</small></label>
-      <input id="nameInput" class="text-input" maxlength="8" autocomplete="off" autocapitalize="off" enterkeyhint="go" placeholder="예) 가정동 불주먹" value="${esc(me.name)}">
+      <input id="nameInput" class="text-input" maxlength="8" autocomplete="off" autocapitalize="off" enterkeyhint="${room ? 'go' : 'next'}" placeholder="예) 가정동 불주먹" value="${esc(me.name)}">
+      ${room
+    ? `<p class="sub room-line">방 코드 <b>${esc(room)}</b></p>`
+    : `<label for="roomInput">방 코드 <small>(TV에 보이는 숫자 4자리)</small></label>
+       <input id="roomInput" class="code-input" inputmode="numeric" pattern="[0-9]*" maxlength="4" placeholder="0000" autocomplete="off" enterkeyhint="go">`}
       ${joinErr ? `<p class="err">${esc(joinErr)}</p>` : ''}
       <button class="btn btn-primary btn-block">입장하기</button>
     </form>
-    <p class="fine">중간에 끊겨도 같은 이름으로 다시 들어오면 그대로 이어져요.</p>`);
+    <p class="fine">이름 다음에 <b>내 취향 3개</b>와 <b>밸런스 질문</b>을 고르면 입장 완료!<br>중간에 끊겨도 같은 이름으로 다시 들어오면 그대로 이어져요.</p>`)
+    + '<a class="admin-link" href="host.html">🔒 관리자 모드</a>';
 }
 
 function viewConnecting() {
   return hero(`
     <div class="spinner"></div>
     <p class="sub">${hostMissing ? `방 <b>${esc(room)}</b>을 찾는 중이에요…<br>TV에 보이는 방 코드가 맞는지 확인해 주세요.` : '방에 들어가는 중…'}</p>
-    ${hostMissing ? '<a class="btn btn-ghost btn-block" href="play.html">방 코드 다시 입력</a>' : ''}`);
+    ${hostMissing ? `<a class="btn btn-ghost btn-block" href="play.html${urlXmas ? '' : '?t=f'}">방 코드 다시 입력</a>` : ''}`);
 }
 
 function viewStopped() {
   return hero(`<p class="sub">${esc(stopped)}</p><button class="btn btn-primary btn-block" data-act="reload">다시 들어가기</button>`);
+}
+
+/** 입장 순서 표시: 이름 → 취향 → 밸런스 */
+function entrySteps(cur) {
+  return `<ol class="steps">${['이름', '취향 3개', '밸런스'].map((t, i) => `<li class="${i < cur ? 'done' : i === cur ? 'on' : ''}"><i>${i < cur ? '✓' : i + 1}</i>${t}</li>`).join('')}</ol>`;
+}
+
+/** 입장: 내 취향 3개를 적는다. 3칸을 모두 채워야 다음(밸런스 질문)으로 넘어간다. */
+function viewTastes() {
+  const has = !!S.you.tastes;
+  const n = tasteCount();
+  return `<div class="profile tastes">
+    ${has ? '' : entrySteps(1)}
+    <h1>내 취향 3개 ${has ? '✏️' : '🎁'}</h1>
+    <p class="sub">${esc(TASTE.guide)}</p>
+    <form id="tasteForm" class="stack">
+      ${[0, 1, 2].map((i) => `
+      <div class="taste-field"><i>${i + 1}</i>
+        <input class="text-input" data-taste="${i}" maxlength="${TASTE_MAX}" autocomplete="off" autocapitalize="off" enterkeyhint="${i < 2 ? 'next' : 'done'}" placeholder="예) ${esc(TASTE.examples[i] || '')}" aria-label="취향 ${i + 1}" value="${esc(tasteDraft.list[i])}">
+      </div>`).join('')}
+      <p class="guide">📺 적은 취향은 이따가 <b>이름과 함께 TV에</b> 보여요. (한 칸에 ${TASTE_MAX}자까지)</p>
+      <button id="tasteGo" class="btn btn-primary btn-block" ${n === 3 ? '' : 'disabled'}>${tasteLabel(n, has)}</button>
+    </form>
+    ${has ? '<button class="btn btn-ghost btn-block" data-act="taste-cancel">고치지 않고 돌아가기</button>' : ''}
+  </div>`;
+}
+const tasteLabel = (n, has) => (n < 3 ? `3개 중 ${n}개 썼어요` : has ? '고친 취향 보내기' : '다음 →');
+
+/** 관리자가 TV에 "참가자 취향 보기"를 띄운 동안 */
+function viewTastesShow() {
+  return `<div class="center">
+    <div class="big-emoji">🎁</div>
+    <h1>서로의 취향<br>구경하는 중</h1>
+    <p class="sub">TV에 모두의 취향이 떠 있어요.</p>
+    ${tv}
+    <div class="card"><div class="card-label">내가 적은 취향</div><ol class="my-tastes">${(S.you.tastes || []).map((t) => `<li>${esc(t)}</li>`).join('')}</ol></div>
+  </div>`;
 }
 
 /** 입장: 밸런스 질문을 하나씩 전부 고른다(건너뛰기 없음). */
@@ -332,6 +386,7 @@ function viewBal() {
   const locked = S.phase !== 'lobby' && !!q.v;
   const b = (k, text) => `<button class="choice bal ${k} ${mine === k ? 'picked' : ''}" data-act="bal" data-i="${i}" data-v="${k}" ${locked ? 'disabled' : ''}><i>${k.toUpperCase()}</i><span>${esc(text)}</span></button>`;
   return `<div class="vote balq">
+    ${balWasDone ? '' : entrySteps(2)}
     <div class="bal-prog"><span>${i + 1} / ${list.length}</span><div class="bal-progbar"><i style="width:${Math.round((done / list.length) * 100)}%"></i></div></div>
     <h1>둘 중 하나만 고른다면?</h1>
     ${i === 0 && !mine ? `<p class="guide">입장 전에 질문 <b>${list.length}개</b>를 모두 골라 주세요. 고른 답은 이따가 <b>밸런스 게임에서 TV에 공개</b>돼요!</p>` : ''}
@@ -390,6 +445,7 @@ function viewLobby() {
     <p class="sub">다 모이면 방장이 게임을 시작해요.</p>
     ${tv}
     <div class="card"><div class="card-label">지금 모인 사람</div><div class="chips" data-bind="players"></div></div>
+    <button class="btn btn-ghost btn-block" data-act="taste-edit">내 취향 고치기</button>
     <button class="btn btn-ghost btn-block" data-act="bal-edit">밸런스 답 고치기</button>
     ${S.mode === 'full' ? '<button class="btn btn-ghost btn-block" data-act="edit">내 소개 고치기</button>' : ''}
   </div>`;
@@ -551,11 +607,11 @@ function viewEnd() {
 
 // ───────────────────────── 화면 고르기·그리기 ─────────────────────────
 function currentView() {
-  if (!room) return ['room', viewRoom];
   if (stopped) return ['stopped', viewStopped];
-  if (mode === 'form') return ['form:' + joinErr, viewForm];
+  if (mode === 'form') return [['form', joinErr, room].join(':'), viewForm];
   if (!S) return ['connecting:' + hostMissing, viewConnecting];
-  // 입장: 밸런스 질문을 전부 고르고 → (전체 모드는) 소개를 쓴다
+  // 입장(순서 고정): 취향 3개를 적고 → 밸런스 질문을 전부 고르고 → (전체 모드는) 소개를 쓴다
+  if (!S.you.tastes || (tasteEditing && S.phase === 'lobby')) return ['tastes:' + !!S.you.tastes, viewTastes];
   if (S.bal && (S.you.balLeft > 0 || balFirstOpen() >= 0)) {
     const i = balIdx === null ? balFirstOpen() : balIdx;
     const cur = balList()[i];
@@ -567,6 +623,7 @@ function currentView() {
   switch (S.phase) {
     case 'lobby': return ['lobby:' + S.mode, viewLobby];
     case 'menu': return ['menu', viewMenu];
+    case 'tastes': return ['tastesShow:' + (S.you.tastes || []).join('|'), viewTastesShow];
     case 'intro': return ['intro:' + S.stage + q.no, viewIntro];
     case 'resume': return ['resume', viewResume];
     case 'show': return [['show', q.n, q.my].join(':'), viewShow];
@@ -597,8 +654,8 @@ function render() {
     window.scrollTo(0, 0);
     document.body.classList.toggle('drawing-mode', key.startsWith('drawing:') && !!(S && S.q && S.q.isDrawer));
     if ($('#pad')) mountPad();
-    const auto = $('#nameInput') || $('#roomInput');
-    if (auto && !auto.value) auto.focus();
+    const auto = [$('#nameInput'), $('#roomInput')].find((el) => el && !el.value);
+    if (auto) auto.focus();
   }
   update();
   renderNet();
@@ -737,6 +794,14 @@ app.addEventListener('click', (e) => {
       balIdx = next < 0 ? null : next;
       render();
     }, 230);
+  } else if (act === 'taste-edit') {
+    // 방장이 알고 있는 내 취향으로 칸을 채워서 고친다
+    if (S.you.tastes) { tasteDraft.list = [...S.you.tastes, '', '', ''].slice(0, 3); saveTastes(); }
+    tasteEditing = true;
+    render();
+  } else if (act === 'taste-cancel') {
+    tasteEditing = false;
+    render();
   } else if (act === 'bal-go') {
     balIdx = Number(b.dataset.i);
     render();
@@ -818,11 +883,29 @@ app.addEventListener('click', (e) => {
 
 app.addEventListener('input', (e) => {
   const t = e.target;
+  if (t.dataset.taste !== undefined) {
+    tasteDraft.list[Number(t.dataset.taste)] = t.value;
+    tasteDraft.at = Date.now();
+    saveTastes();
+    const go = $('#tasteGo');
+    const n = tasteCount();
+    go.disabled = n < 3;
+    go.textContent = tasteLabel(n, !!(S && S.you.tastes));
+    return;
+  }
   if (t.dataset.tmi !== undefined) draft.a[Number(t.dataset.tmi)] = t.value;
   else if (t.dataset.lie !== undefined) draft.s[Number(t.dataset.lie)] = t.value;
   else return;
   draft.at = Date.now();
   saveDraft();
+});
+
+// 취향 칸에서 엔터(다음)를 누르면 다음 칸으로 넘어간다.
+app.addEventListener('keydown', (e) => {
+  const i = e.target.dataset && e.target.dataset.taste;
+  if (e.key !== 'Enter' || i === undefined || e.isComposing) return;
+  const nextEl = $(`[data-taste="${Number(i) + 1}"]`);
+  if (nextEl) { e.preventDefault(); nextEl.focus(); }
 });
 
 app.addEventListener('change', (e) => {
@@ -836,20 +919,39 @@ app.addEventListener('change', (e) => {
 app.addEventListener('submit', (e) => {
   e.preventDefault();
   const id = e.target.id;
-  if (id === 'roomForm') {
-    const code = $('#roomInput').value.replace(/\D/g, '');
-    if (code.length === 4) location.href = 'play.html?room=' + code;
-    else toast('방 코드는 숫자 4자리예요.');
-  } else if (id === 'nameForm') {
+  if (id === 'nameForm') {
     const name = cleanText($('#nameInput').value, 8);
-    if (!name) return toast('이름을 입력해 주세요.');
+    if (!name) { $('#nameInput').focus(); return toast('이름을 입력해 주세요.'); }
     me.name = name;
     saveMe();
+    if (!room) {
+      // 주소에 방 코드가 없으면 여기서 받은 코드를 주소에 넣는다(새로고침해도 같은 방으로).
+      const code = $('#roomInput').value.replace(/\D/g, '');
+      if (code.length !== 4) { $('#roomInput').focus(); return toast('방 코드는 숫자 4자리예요.'); }
+      room = code;
+      try { history.replaceState(null, '', 'play.html?room=' + code + (urlXmas ? '' : '&t=f')); } catch { /* 주소를 못 바꿔도 진행 */ }
+    }
     joinErr = '';
     mode = 'live';
     keepAwake();
     render();
     connect();
+  } else if (id === 'tasteForm') {
+    // 3칸을 모두 채워야 넘어간다. 빈 칸이 있으면 그 칸으로 보낸다.
+    const list = tasteList();
+    const empty = list.findIndex((x) => !x);
+    if (empty >= 0) {
+      $(`[data-taste="${empty}"]`).focus();
+      return toast('취향 3개를 모두 적어 주세요.');
+    }
+    tasteDraft.list = list;
+    tasteDraft.sentRoom = room;
+    saveTastes();
+    if (!send({ t: 'tastes', list })) toast('연결되면 자동으로 보낼게요.');
+    const go = $('#tasteGo');
+    go.disabled = true;
+    go.textContent = '보내는 중…';
+    if (tasteEditing) { tasteEditing = false; render(); }
   } else if (id === 'guessForm') {
     const input = $('#guessInput');
     const text = cleanText(input.value, 24);
