@@ -81,9 +81,13 @@ function makeCode() {
   return String(1000 + Math.floor(Math.random() * 9000));
 }
 
+/** 리셋 회차 표시. 방을 새로 만들거나 '참가자 전체 리셋'을 할 때마다 새 값이 된다. */
+const newEpoch = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+
 function freshState(code) {
   return {
     v: 2, code, nextId: 1,
+    epoch: newEpoch(), // 휴대폰에 저장된 값과 다르면 그 휴대폰은 옛 기록을 지우고 처음부터 입장한다
     phase: 'lobby', stage: null,
     settings: { mode: 'xmas', tmiPer: 2, drawSec: 80, laps: 1, hint: true, work: false, sound: true },
     players: [], // { id, key, name, score, connected, tastes: [취향 3개], bal: {질문: 'a'|'b'}, profile, work }
@@ -94,7 +98,7 @@ function freshState(code) {
     round: 0, // 지금까지 시작한 게임 수
     balShown: [], // TV에 이미 공개한 밸런스 질문
     usedWords: [],
-    show: null, // 취향 보기 화면: { from: 'lobby'|'menu', tab: 'tastes'|'bal' }
+    show: null, // 취향 보기 화면: { from: 'lobby'|'menu', tab: 'tastes'|'bal', q: 밸런스 결과에서 보는 문항 번호, who: 고른 사람 이름 공개 여부 }
     tasteOrder: [], // 취향 카드 순서(참가자 id를 섞은 순서). 화면을 다시 열어도 그대로다
     tasteShown: [], // 이름을 공개한 카드(참가자 id)
     resumeFrom: null, played: false,
@@ -307,10 +311,45 @@ function reject(conn, reason) {
   setTimeout(() => { try { conn.close(); } catch { /* 무시 */ } }, 600);
 }
 
+/** 휴대폰에게 "저장된 이름·취향·답을 지우고 첫 화면으로" 를 알리고 연결을 닫는다. */
+function sendReset(conn) {
+  try { conn.send({ t: 'reset' }); } catch { /* 무시 */ }
+  conn._dead = true;
+  setTimeout(() => { try { conn.close(); } catch { /* 무시 */ } }, 1000);
+}
+
+/**
+ * 참가자 전체 리셋: 참가자·취향·밸런스 답·점수·진행 기록을 모두 비우고 로비로 돌아간다.
+ * 방 코드(QR)와 설정, 관리자가 고친 문항·제시어는 그대로 둔다.
+ * 연결된 휴대폰은 바로 첫 화면으로 돌아가고, 꺼져 있던 휴대폰은 다시 붙을 때 회차(epoch)가 달라서 처음부터 입장한다.
+ */
+function resetAll() {
+  for (const c of conns.values()) sendReset(c);
+  conns.clear();
+  G = Object.assign(freshState(G.code), { settings: G.settings, nextId: G.nextId });
+  board.clear();
+  $('#dvFeed').innerHTML = '';
+  $('#editor').hidden = true;
+  lastTickSec = null;
+  sfx.start();
+  sync();
+}
+
+function openConfirm() {
+  if (G.phase !== 'lobby' && G.phase !== 'menu') return;
+  const n = G.players.length;
+  $('#cfSub').innerHTML = `${n ? `지금 참가자 <b>${n}명</b>의 기록이 사라져요. ` : ''}방 코드 <b>${esc(G.code)}</b>와 QR, 설정, 고쳐 둔 밸런스 질문·제시어는 그대로예요.`;
+  $('#confirm').hidden = false;
+  $('#cfNo').focus(); // 엔터·스페이스바를 잘못 눌러도 취소가 되게
+}
+const closeConfirm = () => { $('#confirm').hidden = true; };
+
 function onJoin(conn, m) {
   const name = cleanText(m.name, 8);
   const key = String(m.key || '').slice(0, 64);
   if (!name || key.length < 8) return reject(conn, 'bad');
+  // 리셋 전(또는 예전 방)의 기록으로 다시 붙으려는 휴대폰은 받지 않는다. 저장값을 지우고 이름부터 다시 들어오게 한다.
+  if (m.epoch && m.epoch !== G.epoch) return sendReset(conn);
 
   let p = G.players.find((x) => x.key === key);
   const sameName = G.players.find((x) => x.name === name && x !== p);
@@ -343,7 +382,7 @@ function onJoin(conn, m) {
   conn._pid = p.id;
   p.connected = true;
   p.lastSeen = Date.now();
-  send(p, { t: 'joined', id: p.id, name: p.name });
+  send(p, { t: 'joined', id: p.id, name: p.name, epoch: G.epoch });
   sync();
   if (isDrawing(p)) send(p, { t: 'strokes', list: board.strokes });
 }
@@ -740,7 +779,7 @@ function endShow() {
 // ── 참가자 취향 보기(TV 공유용 화면). 로비나 게임 고르기에서 열고, 닫으면 왔던 곳으로 돌아간다 ──
 function openTastes() {
   if (G.phase !== 'lobby' && G.phase !== 'menu') return;
-  G.show = { from: G.phase, tab: 'tastes' };
+  G.show = { from: G.phase, tab: 'tastes', q: 0, who: false };
   $('#editor').hidden = true;
   G.phase = 'tastes';
   G.stage = null;
@@ -787,6 +826,33 @@ function revealTastes(all) {
   G.tasteShown = all ? G.players.map((p) => p.id) : [];
   if (all && ttFlip.size) sfx.reveal();
   sync();
+}
+
+/** 밸런스 결과에서 지금 보는 문항 번호(0부터) */
+function balShowIdx() {
+  return Math.min(Math.max(0, (G.show && G.show.q) || 0), Math.max(0, balancePool().length - 1));
+}
+const onBalTab = () => G.phase === 'tastes' && !!G.show && G.show.tab === 'bal';
+
+/** 이전(-1)·다음(+1) 문항으로. 넘어가면 고른 사람 이름은 다시 가린다. */
+function balShowMove(d) {
+  if (!onBalTab()) return;
+  const i = balShowIdx();
+  const j = Math.min(Math.max(0, i + d), balancePool().length - 1);
+  if (j === i) return;
+  G.show.q = j;
+  G.show.who = false;
+  save();
+  render();
+}
+
+/** 누가 골랐나 보기 ↔ 이름 가리기 */
+function balShowWho() {
+  if (!onBalTab()) return;
+  G.show.who = !G.show.who;
+  if (G.show.who) sfx.reveal();
+  save();
+  render();
 }
 
 function closeTastes() {
@@ -1126,6 +1192,7 @@ function viewMenu() {
     <div class="menu-foot">
       <button class="btn taste-btn" data-act="tastes">🎁 참가자 취향 보기</button>
       <button class="btn btn-ghost" data-act="lobby">⚙ 로비로 (설정·문항 편집)</button>
+      <button class="btn btn-reset" data-act="reset">🔄 참가자 전체 리셋</button>
       <button class="btn btn-ghost" data-act="fullscreen">전체 화면</button>
       <button class="btn btn-end" data-act="end">끝내기</button>
     </div>
@@ -1155,10 +1222,10 @@ function viewBalance(reveal) {
     <div class="bal-card ${k} ${reveal && tot && n === Math.max(na, nb) ? 'win' : ''}" ${reveal ? `style="flex-grow:${tot ? 0.6 + n / tot : 1}"` : ''}>
       <span class="bal-tag">${k.toUpperCase()}</span>
       <p class="${sizeClass(text, [[8, 'xl'], [14, 'lg'], [99, 'md']])}">${esc(text)}</p>
-      ${reveal ? `<div class="bal-pct">${pct(k)}<small>%</small></div><div class="chips">${side(k).map((p) => chip(p.name)).join('') || '<span class="none">아무도 없음</span>'}</div>` : ''}
+      ${reveal ? `<div class="bal-score"><div class="bal-pct">${pct(k)}<small>%</small></div><div class="bal-n">${n}<small>표</small></div></div><div class="chips">${side(k).map((p) => chip(p.name)).join('') || '<span class="none">아무도 없음</span>'}</div>` : ''}
     </div>`;
   return `${qHead('Q', d.base + d.idx + 1, d.total, reveal ? '결과 공개! 왜 골랐는지 얘기해 봐요' : '누가 어느 쪽을 골랐을까요?', !reveal)}
-    <div class="bal ${reveal ? 'reveal' : ''}">${card('a', it.a, na)}<div class="vs">VS</div>${card('b', it.b, nb)}</div>
+    <div class="bal ${reveal ? 'reveal' : ''}">${card('a', it.a, na)}<div class="vs ${reveal && tot && na === nb ? 'tie' : ''}">${reveal && tot && na === nb ? '동점' : 'VS'}</div>${card('b', it.b, nb)}</div>
     ${reveal ? '' : '<p class="foot-hint">다 같이 맞혀 본 다음 <em>결과 공개</em>를 눌러 주세요</p>'}`;
 }
 
@@ -1214,7 +1281,7 @@ function viewLie(reveal) {
  * 참가자 취향 보기: 노트북 화면을 TV로 공유해 다 같이 보는 화면.
  * 취향 3개를 보고 누구인지 맞히는 놀이: 카드는 섞은 순서로, 이름은 "누구일까? A"처럼 가려서 보여 준다.
  * 카드를 누르면 그 카드만 이름이 공개되고(다시 누르면 가림), 위쪽 버튼으로 전체 공개·다시 가리기를 한다.
- * 탭을 바꾸면 밸런스 답 표를 본다(표에는 이름이 그대로 보인다).
+ * 탭을 바꾸면 밸런스 결과를 한 문항씩 본다(몇 표씩 받았는지. 누가 골랐는지는 버튼으로 공개).
  */
 function viewTastes() {
   const tab = G.show && G.show.tab === 'bal' ? 'bal' : 'tastes';
@@ -1223,20 +1290,20 @@ function viewTastes() {
   const nOpen = ps.filter((p) => shown.has(p.id)).length;
   const allOpen = ps.length > 0 && nOpen === ps.length;
   const head = `<div class="tt-head">
-      <h1>${tab === 'bal' ? '⚖️ 우리의 밸런스 답' : allOpen ? '🎁 우리의 취향' : '🎁 누구일까?'}</h1>
+      <h1>${tab === 'bal' ? '⚖️ 밸런스 결과' : allOpen ? '🎁 우리의 취향' : '🎁 누구일까?'}</h1>
       <span class="tt-count">${tab === 'bal' ? `질문 ${balancePool().length}개` : `이름 공개 ${nOpen}/${ps.length}`}</span>
       <span class="tt-gap"></span>
       ${tab === 'tastes' ? `<button class="btn tt-all" data-act="tt-all" ${allOpen || !ps.length ? 'disabled' : ''}>전체 공개</button>
       <button class="btn btn-ghost tt-hide" data-act="tt-hide" ${nOpen ? '' : 'disabled'}>다시 가리기</button>` : ''}
       <span class="seg tt-tabs">
         <button class="${tab === 'tastes' ? 'on' : ''}" data-act="tt-tab" data-v="tastes">취향 3개</button>
-        <button class="${tab === 'bal' ? 'on' : ''}" data-act="tt-tab" data-v="bal">밸런스 답</button>
+        <button class="${tab === 'bal' ? 'on' : ''}" data-act="tt-tab" data-v="bal">밸런스 결과</button>
       </span>
       <button class="btn btn-ghost btn-sm" data-act="fullscreen">전체 화면</button>
       <button class="btn btn-primary tt-back" data-act="tt-close">↩ ${G.show && G.show.from === 'menu' ? '게임 고르기로' : '로비로'}</button>
     </div>`;
   if (!ps.length) return `${head}<p class="tt-empty">아직 들어온 사람이 없어요.<br>방 코드 <b>${esc(G.code)}</b></p>`;
-  if (tab === 'bal') return head + viewBalTable();
+  if (tab === 'bal') return head + viewBalResult();
   const n = ps.length;
   const cols = n <= 4 ? 2 : n <= 6 ? 3 : 4;
   return `${head}<div class="tt-grid n${cols * 2}">${ps.map((p, i) => {
@@ -1253,17 +1320,50 @@ function viewTastes() {
   }).join('')}</div>`;
 }
 
-/** 밸런스 답 표: 질문(세로) × 참가자(가로). 게임 전에 열면 답이 미리 보이니 탭 이름으로만 들어간다. */
-function viewBalTable() {
+/**
+ * 밸런스 결과: 한 번에 한 문항만 보여 준다(다른 문항은 화면에 없다).
+ * 양쪽이 몇 표씩 받았는지 크게 보여 주고, 누가 골랐는지는 '누가 골랐나 보기'를 눌러야 나온다.
+ */
+function viewBalResult() {
   const pool = balancePool();
-  const ps = G.players;
-  const size = pool.length <= 12 ? '' : pool.length <= 16 ? 'sm' : 'xs';
-  return `<div class="tb ${size}" style="--n:${ps.length}">
-    <div class="tb-row tb-top"><span class="tb-q"><i class="tb-key a">A</i>왼쪽<i class="tb-key b">B</i>오른쪽</span>${ps.map((p) => `<span class="tb-p">${esc(p.name)}</span>`).join('')}</div>
-    ${pool.map((q, j) => `<div class="tb-row"><span class="tb-q"><em>${j + 1}</em><b class="a">${esc(q.a)}</b><i>vs</i><b class="b">${esc(q.b)}</b></span>${ps.map((p) => {
-    const v = p.bal && p.bal[balKey(q)];
-    return `<span class="tb-c ${v || 'none'}">${v ? v.toUpperCase() : '·'}</span>`;
-  }).join('')}</div>`).join('')}
+  if (!pool.length) return '<p class="tt-empty">밸런스 질문이 없어요.</p>';
+  const i = balShowIdx();
+  const q = pool[i];
+  const key = balKey(q);
+  const side = (k) => G.players.filter((p) => p.bal && p.bal[key] === k);
+  const list = { a: side('a'), b: side('b') };
+  const na = list.a.length;
+  const nb = list.b.length;
+  const tot = na + nb;
+  const none = G.players.length - tot;
+  const tie = tot > 0 && na === nb;
+  const who = !!G.show.who;
+  const pctA = tot ? Math.round((na / tot) * 100) : 0;
+  const pct = (k) => (tot ? (k === 'a' ? pctA : 100 - pctA) : 0); // 두 쪽 합이 항상 100%가 되게
+  const card = (k, text) => {
+    const n = list[k].length;
+    const names = !n ? '<span class="none">아무도 없음</span>'
+      : who ? list[k].map((p) => chip(p.name)).join('')
+        : '<span class="br-mask">🙈 누가 골랐을까?</span>';
+    return `
+    <div class="bal-card ${k} ${tot && n === Math.max(na, nb) ? 'win' : ''}" style="flex-grow:${tot ? 0.6 + n / tot : 1}">
+      <span class="bal-tag">${k.toUpperCase()}</span>
+      ${tot && !tie && n === Math.max(na, nb) ? '<span class="br-top">👑 더 많아요</span>' : ''}
+      <p class="${sizeClass(text, [[8, 'xl'], [14, 'lg'], [99, 'md']])}">${esc(text)}</p>
+      <div class="bal-score"><div class="bal-n">${n}<small>표</small></div><div class="bal-pct">${pct(k)}<small>%</small></div></div>
+      <div class="chips br-who">${names}</div>
+    </div>`;
+  };
+  const title = !tot ? '아직 답한 사람이 없어요' : tie ? '동점이에요! 🤝' : who ? '이렇게 골랐어요' : '누가 어느 쪽을 골랐을까요?';
+  return `<div class="br">
+    <div class="q-head"><span class="q-no">Q ${i + 1}/${pool.length}</span><span class="q-title">${title}</span>${none ? `<span class="br-none">미응답 ${none}명</span>` : ''}</div>
+    <div class="bal reveal">${card('a', q.a)}<div class="vs ${tie ? 'tie' : ''}">${tie ? '동점' : 'VS'}</div>${card('b', q.b)}</div>
+    <div class="br-nav">
+      <button class="btn btn-ghost" data-act="br-prev" ${i ? '' : 'disabled'}>◀ 이전</button>
+      <button class="btn br-who-btn" data-act="br-who" ${tot ? '' : 'disabled'}>${who ? '🙈 이름 가리기' : '👀 누가 골랐나 보기'}</button>
+      <button class="btn btn-primary" data-act="br-next" ${i < pool.length - 1 ? '' : 'disabled'}>다음 ▶</button>
+      <span class="br-keys">← → 로 이동 · 스페이스바 = 다음</span>
+    </div>
   </div>`;
 }
 
@@ -1456,8 +1556,22 @@ document.addEventListener('click', (e) => {
   } else if (act === 'tt-tab') {
     if (G.phase !== 'tastes' || !G.show) return;
     G.show.tab = b.dataset.v === 'bal' ? 'bal' : 'tastes';
+    G.show.who = false;
     save();
     render();
+  } else if (act === 'br-prev') {
+    balShowMove(-1);
+  } else if (act === 'br-next') {
+    balShowMove(1);
+  } else if (act === 'br-who') {
+    balShowWho();
+  } else if (act === 'reset') {
+    openConfirm();
+  } else if (act === 'cf-no') {
+    closeConfirm();
+  } else if (act === 'cf-yes') {
+    closeConfirm();
+    if (G.phase === 'lobby' || G.phase === 'menu') resetAll();
   } else if (act === 'set') {
     if (G.phase !== 'lobby') return;
     G.settings[b.dataset.k] = JSON.parse(b.dataset.v);
@@ -1667,8 +1781,18 @@ document.addEventListener('contextmenu', (e) => {
 });
 
 document.addEventListener('keydown', (e) => {
+  if (!$('#confirm').hidden) {
+    // 확인 창이 떠 있는 동안: Esc = 취소. 나머지 키는 초점이 있는 버튼(기본은 취소)만 누른다.
+    if (e.code === 'Escape') closeConfirm();
+    return;
+  }
   if (e.code === 'Escape' && !$('#editor').hidden) return closeEditor();
   if (e.repeat || e.target.closest('input, textarea, select')) return;
+  if (onBalTab()) {
+    // 밸런스 결과: ← 이전, → 또는 스페이스바 다음
+    if (e.code === 'ArrowLeft') { e.preventDefault(); return balShowMove(-1); }
+    if (e.code === 'ArrowRight' || e.code === 'Space') { e.preventDefault(); return balShowMove(1); }
+  }
   if (e.code === 'Space' || e.code === 'ArrowRight' || e.code === 'Enter') {
     if (['lobby', 'menu', 'tastes', 'end'].includes(G.phase)) return; // 로비·게임 고르기·취향 보기·마무리 화면에서는 실수 방지를 위해 버튼으로만
     e.preventDefault();
@@ -1700,6 +1824,7 @@ function init() {
     G.balShown = G.balShown || [];
     G.tasteOrder = G.tasteOrder || [];
     G.tasteShown = G.tasteShown || [];
+    G.epoch = G.epoch || newEpoch();
     if (G.phase === 'tastes' && !G.show) G.phase = G.played ? 'menu' : 'lobby';
     if (G.phase === 'lobby' && !G.played) G.players = G.players.filter((p) => !untouched(p));
   } else {
@@ -1714,7 +1839,7 @@ function init() {
   openPeer();
   setInterval(tick, 200);
   keepAwake();
-  window.__hankyeon = { get G() { return G; }, board, render, sync, balancePool, wordPool, tasteOrder }; // 자동 테스트·점검용
+  window.__hankyeon = { get G() { return G; }, board, render, sync, balancePool, wordPool, tasteOrder, resetAll }; // 자동 테스트·점검용
 }
 
 init();

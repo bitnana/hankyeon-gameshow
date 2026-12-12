@@ -43,6 +43,7 @@
           <div id="settings" class="settings"></div>
           <div class="lobby-actions">
             <button id="startBtn" class="btn btn-primary btn-xl" data-act="start" disabled>파티 게임 시작 ▶</button>
+            <button class="btn btn-reset" data-act="reset">🔄 참가자 전체 리셋</button>
             <button class="btn btn-ghost" data-act="newroom">새 방 만들기</button>
             <button class="btn btn-ghost" data-act="fullscreen">전체 화면</button>
           </div>
@@ -95,6 +96,20 @@
   <div id="workCounter" hidden></div>
   <div id="netBadge" hidden></div>
   <div id="blocker" hidden></div>
+
+  <!-- 참가자 전체 리셋 확인 창 (로비·게임 고르기에서 열림) -->
+  <div id="confirm" hidden>
+    <div class="cf-box" role="alertdialog" aria-labelledby="cfTitle" aria-describedby="cfText">
+      <div class="cf-emoji">🔄</div>
+      <h2 id="cfTitle">참가자 전체 리셋</h2>
+      <p id="cfText" class="cf-text">참가자·취향·밸런스 답·점수가 모두 지워지고<br>모두 처음부터 다시 입장해요.</p>
+      <p id="cfSub" class="cf-sub"></p>
+      <div class="cf-btns">
+        <button id="cfNo" class="btn btn-ghost" data-act="cf-no">취소</button>
+        <button id="cfYes" class="btn btn-primary" data-act="cf-yes">모두 지우고 새로 시작</button>
+      </div>
+    </div>
+  </div>
 
   <!-- 문항 편집: 밸런스 질문 · 캐치마인드 제시어 (로비에서만 열림) -->
   <div id="editor" hidden>

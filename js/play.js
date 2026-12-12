@@ -8,6 +8,7 @@ const TMI_POOL = parseLines(window.HANKYEON_TMI);
 const ME_KEY = 'hankyeon-me-v1';
 const DRAFT_KEY = 'hankyeon-draft-v1';
 const TASTE_KEY = 'hankyeon-tastes-v1';
+const NOTE_KEY = 'hankyeon-note-v1'; // 관리자가 리셋해서 첫 화면으로 돌아왔다는 안내(한 번만 보여 준다)
 const TMI_COUNT = 5;
 const TASTE_MAX = 14;
 const TASTE = Object.assign({ guide: '요즘 좋아하는 것 3가지를 짧게 적어 주세요.', examples: ['겨울 바다 산책', '매운 떡볶이', '90년대 발라드'] }, window.HANKYEON_TASTE || {});
@@ -31,9 +32,26 @@ function randomKey() {
   return [...a].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-const me = Object.assign({ room: '', name: '', key: '' }, readJson(ME_KEY) || {});
+/** 휴대폰에 저장해 둔 이름·취향·소개를 모두 지운다. */
+function wipeSaved() {
+  for (const k of [ME_KEY, DRAFT_KEY, TASTE_KEY]) {
+    try { localStorage.removeItem(k); } catch { /* 저장이 막힌 브라우저면 넘어간다 */ }
+  }
+}
+// 저장된 기록은 "같은 방에 다시 들어올 때"(새로고침·재접속)만 쓴다.
+// 다른 방(새 방 번호)으로 들어오거나 방 코드 없이 들어오면 예전 이름·취향·답을 지우고 처음부터 입장한다.
+const savedMe = readJson(ME_KEY) || {};
+const resuming = !!(room && savedMe.room === room && savedMe.name);
+if (!resuming) wipeSaved();
+// epoch: 방장이 알려 준 리셋 회차. 방장이 '참가자 전체 리셋'을 하면 값이 바뀌고, 다르면 다시 붙을 때 처음부터 입장한다.
+const me = Object.assign({ room: '', name: '', key: '', epoch: '' }, resuming ? savedMe : {});
 if (!me.key) me.key = randomKey();
 const saveMe = () => writeJson(ME_KEY, me);
+let resetNote = false;
+try {
+  resetNote = sessionStorage.getItem(NOTE_KEY) === '1';
+  sessionStorage.removeItem(NOTE_KEY);
+} catch { /* 무시 */ }
 
 function newDraft() {
   return { at: Date.now(), qs: shuffle(TMI_POOL).slice(0, TMI_COUNT), a: Array(TMI_COUNT).fill(''), s: ['', '', ''], lie: null, sentRoom: null };
@@ -112,7 +130,7 @@ function connect() {
     if (my !== gen) return;
     const c = p.connect(peerId(room), { reliable: true, serialization: 'json' });
     conn = c;
-    c.on('open', () => { if (my === gen) c.send({ t: 'join', name: me.name, key: me.key }); });
+    c.on('open', () => { if (my === gen) c.send({ t: 'join', name: me.name, key: me.key, epoch: me.epoch || '' }); });
     c.on('data', (m) => { if (my === gen) onData(m); });
     c.on('close', () => lost(my));
     c.on('error', () => lost(my));
@@ -149,8 +167,10 @@ function onData(m) {
       lastPing = Date.now();
       me.name = m.name;
       me.room = room;
+      me.epoch = m.epoch || '';
       saveMe();
       joinErr = '';
+      resetNote = false;
       renderNet();
       break;
     case 'reject':
@@ -203,6 +223,17 @@ function onData(m) {
       editing = true;
       toast('답이 제대로 전달되지 않았어요. 다시 확인해 주세요.');
       render();
+      break;
+    case 'reset':
+      // 관리자가 '참가자 전체 리셋'을 눌렀다(또는 리셋 전 기록으로 다시 붙으려 했다).
+      // 저장된 이름·취향·답을 지우고 첫 화면(이름 입력)으로 돌아간다. 방 코드는 주소에 남아 있다.
+      wipeSaved();
+      try { sessionStorage.setItem(NOTE_KEY, '1'); } catch { /* 무시 */ }
+      mode = 'form';
+      gen++;
+      clearTimeout(retryT);
+      teardown();
+      location.reload(); // 쓰던 답·그림 같은 화면 속 기록까지 깨끗이 비운다
       break;
     case 'replaced':
       stop('다른 화면에서 같은 이름으로 접속했어요. 이 화면은 닫아도 돼요.');
@@ -310,6 +341,7 @@ const tv = '<p class="tv-hint">📺 TV 화면을 봐 주세요</p>';
 /** 맨 처음 화면: 이름 입력(주소에 방 코드가 없으면 방 코드도). 맨 아래에 관리자 모드 버튼. */
 function viewForm() {
   return hero(`
+    ${resetNote ? '<p class="reset-note">🔄 <b>새로 시작했어요.</b> 이름부터 다시 입장해 주세요.</p>' : ''}
     <form id="nameForm" class="stack">
       <label for="nameInput">오늘 불릴 이름 <small>(8자까지)</small></label>
       <input id="nameInput" class="text-input" maxlength="8" autocomplete="off" autocapitalize="off" enterkeyhint="${room ? 'go' : 'next'}" placeholder="예) 가정동 불주먹" value="${esc(me.name)}">
@@ -525,7 +557,7 @@ function viewReveal() {
     const tot = q.na + q.nb;
     const pctA = tot ? Math.round((q.na / tot) * 100) : 0;
     const pct = (k) => (tot ? (k === 'a' ? pctA : 100 - pctA) : 0);
-    const row = (k, text) => `<div class="bar ${k} ${q.my === k ? 'mine' : ''}"><div class="bar-fill" style="width:${pct(k)}%"></div><span class="bar-text">${esc(text)}${q.my === k ? ' <em>나</em>' : ''}</span><b>${pct(k)}%</b></div>`;
+    const row = (k, text) => `<div class="bar ${k} ${q.my === k ? 'mine' : ''}"><div class="bar-fill" style="width:${pct(k)}%"></div><span class="bar-text">${esc(text)}${q.my === k ? ' <em>나</em>' : ''}</span><b><small>${k === 'a' ? q.na : q.nb}표</small>${pct(k)}%</b></div>`;
     return `<div class="center">${qno('Q')}<h1>결과 공개!</h1>${row('a', q.a)}${row('b', q.b)}
       <p class="sub">${q.my ? '왜 골랐는지 얘기해 봐요 🗣️' : '이 질문은 고르기 전이었어요'}</p>${tv}</div>`;
   }
@@ -617,7 +649,7 @@ function viewEnd() {
 // ───────────────────────── 화면 고르기·그리기 ─────────────────────────
 function currentView() {
   if (stopped) return ['stopped', viewStopped];
-  if (mode === 'form') return [['form', joinErr, room].join(':'), viewForm];
+  if (mode === 'form') return [['form', joinErr, room, resetNote].join(':'), viewForm];
   if (!S) return ['connecting:' + hostMissing, viewConnecting];
   // 입장(순서 고정): 취향 3개를 적고 → 밸런스 질문을 전부 고르고 → (전체 모드는) 소개를 쓴다
   if (!S.you.tastes || (tasteEditing && S.phase === 'lobby')) return ['tastes:' + !!S.you.tastes, viewTastes];
@@ -974,7 +1006,7 @@ app.addEventListener('submit', (e) => {
 });
 
 // ───────────────────────── 시작 ─────────────────────────
-if (room && me.room === room && me.name) {
+if (resuming) {
   // 같은 방에 들어온 적이 있으면(새로고침·재접속) 이름을 다시 묻지 않는다.
   mode = 'live';
   connect();

@@ -118,7 +118,8 @@ body.phone {
 .bar.a .bar-fill { background: var(--terra-soft); }
 .bar.mine { outline: 3px solid var(--terra); }
 .bar-text, .bar b { position: relative; font-weight: 700; line-height: 1.35; }
-.bar b { font-family: var(--font-title); font-weight: 400; font-size: 1.4rem; }
+.bar b { font-family: var(--font-title); font-weight: 400; font-size: 1.4rem; white-space: nowrap; flex: none; }
+.bar b small { font-size: 0.7em; margin-right: 0.45em; opacity: 0.75; }
 .bar em { font-style: normal; font-size: 0.75em; background: var(--terra); color: #fff; padding: 0.1em 0.5em; border-radius: 999px; }
 
 /* 정답 입력 */
@@ -191,6 +192,8 @@ body.drawing-mode #app { padding: 0.5rem 0.6rem calc(env(safe-area-inset-bottom)
 
 /* 첫 화면 맨 아래: 관리자 모드로 가는 버튼 */
 .room-line { text-align: center; }
+.reset-note { width: 100%; background: var(--green-soft); color: var(--walnut-dark); border-radius: 0.9rem; padding: 0.7rem 0.9rem; font-size: 1rem; line-height: 1.5; text-align: center; word-break: keep-all; }
+.reset-note b { color: var(--terra-dark); }
 .hero .code-input { font-size: 2.2rem; padding: 0.2em 0; }
 .admin-link { align-self: center; margin-top: 0.6rem; padding: 0.7em 1.3em; min-height: 2.8rem; border-radius: 999px; font-size: 0.9rem; font-weight: 700; color: var(--walnut-soft); text-decoration: none; box-shadow: inset 0 0 0 1.5px var(--ivory-3); background: transparent; }
 .admin-link:active { background: var(--ivory-2); }

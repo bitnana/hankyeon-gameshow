@@ -464,14 +464,59 @@ try {
     await shot(host, '01-tv-tastes');
     await shot(me, '01-phone-tastes-show');
 
-    // 밸런스 답 탭은 그대로(이름 보임)
+    // 밸런스 결과 탭: 한 번에 한 문항만, 양쪽이 몇 표인지. 고른 사람 이름은 버튼으로 공개
     await host.click('[data-act="tt-tab"][data-v="bal"]');
-    await host.waitForSelector('.tb');
-    const table = await host.evaluate(() => [...document.querySelectorAll('.tb-row:not(.tb-top)')].map((r) => [...r.querySelectorAll('.tb-c')].map((c) => c.textContent).join('')));
-    const wantTable = questions.map((_, j) => votesOf(j).join('').toUpperCase());
-    check('밸런스 답 표: 질문 12개 × 참가자 4명, 입장 때 고른 답 그대로', table.length === 12 && table.join(',') === wantTable.join(','), table.join(','));
-    check('밸런스 답 표는 그대로: 머리에 참가자 이름(입장 순서), 공개·가리기 버튼 없음', (await host.locator('.tb-p').allTextContents()).join(',') === NAMES.join(',') && (await host.locator('[data-act="tt-all"], [data-act="tt-hide"]').count()) === 0);
+    await host.waitForSelector('.br');
+    const br = () => host.evaluate(() => {
+      const t = (sel) => [...document.querySelectorAll(sel)].map((el) => el.textContent.trim());
+      return {
+        no: t('.br .q-no').join('|'), cards: t('.br .bal-card p'), votes: t('.br .bal-n'), pcts: t('.br .bal-pct'),
+        win: [...document.querySelectorAll('.br .bal-card')].map((c) => c.classList.contains('win')),
+        a: t('.br .bal-card.a .chip'), b: t('.br .bal-card.b .chip'), mask: document.querySelectorAll('.br-mask').length,
+        vs: t('.br .vs')[0], none: t('.br-none')[0] || '', title: t('.br .q-title')[0],
+        prev: document.querySelector('[data-act="br-prev"]').disabled, next: document.querySelector('[data-act="br-next"]').disabled,
+        text: document.querySelector('#dynView').textContent,
+      };
+    });
+    const sideNames = (j, k) => NAMES.filter((_, i) => votesOf(j)[i] === k);
+    const onlyQ = (r, j) => r.cards.join('|') === `${questions[j].a}|${questions[j].b}` && questions.every((q, i) => i === j || !(r.text.includes(q.a) && r.text.includes(q.b)));
+    let r = await br();
+    check('밸런스 결과: 처음엔 1번 문항, 한 번에 한 문항만 보임(전체 표 없음)', r.no === 'Q 1/12' && onlyQ(r, 0) && r.cards.length === 2 && r.prev && !r.next && (await host.locator('.tb, .tb-row').count()) === 0, r.cards.join(' vs '));
+    check('밸런스 결과 Q1: 3표 / 1표(75% / 25%), 표가 많은 쪽 강조', r.votes.join(',') === '3표,1표' && r.pcts.join(',') === '75%,25%' && r.win.join(',') === 'true,false' && r.vs === 'VS' && r.none === '', `${r.votes.join(' / ')} · ${r.pcts.join(' / ')}`);
+    check('고른 사람 이름은 기본으로 가림', r.a.length + r.b.length === 0 && r.mask === 2 && (await noNames(host, '#dynView')) && (await host.locator('[data-act="tt-all"], [data-act="tt-hide"]').count()) === 0);
     await shot(host, '01-tv-tastes-balance');
+    await host.click('[data-act="br-who"]');
+    r = await br();
+    check('"누가 골랐나 보기" → 양쪽에 고른 사람 이름', r.a.join(',') === sideNames(0, 'a').join(',') && r.b.join(',') === sideNames(0, 'b').join(',') && r.mask === 0 && (await host.locator('[data-act="br-who"]').textContent()).includes('이름 가리기'), `A: ${r.a.join(', ')} / B: ${r.b.join(', ')}`);
+    await shot(host, '01-tv-tastes-balance-names');
+    await host.click('[data-act="br-next"]');
+    r = await br();
+    check('"다음" → 2번 문항만, 이름은 다시 가림(1표 / 3표)', r.no === 'Q 2/12' && onlyQ(r, 1) && r.votes.join(',') === '1표,3표' && r.pcts.join(',') === '25%,75%' && r.win.join(',') === 'false,true' && r.mask === 2 && r.a.length + r.b.length === 0 && !r.prev);
+    {
+      const seq = [];
+      for (const key of ['ArrowRight', 'Space', 'ArrowLeft']) { await host.keyboard.press(key); seq.push((await br()).no); }
+      check('키보드: → · 스페이스바 = 다음, ← = 이전', seq.join(',') === 'Q 3/12,Q 4/12,Q 3/12' && (await G()).phase === 'tastes', seq.join(' → '));
+    }
+    // 동점·미응답: 답을 잠깐 바꿔서 확인하고 되돌린다(3번을 2:2로, 4번에서 한 명을 미응답으로)
+    const qk = (j) => `${questions[j].a}|${questions[j].b}`;
+    await host.evaluate(([k3, k4]) => {
+      const H = window.__hankyeon;
+      const ps = H.G.players;
+      H.G._keep = ps.map((p) => [p.bal[k3], p.bal[k4]]);
+      ['a', 'a', 'b', 'b'].forEach((v, i) => { ps[i].bal[k3] = v; });
+      ['a', 'b', null, 'b'].forEach((v, i) => { if (v) ps[i].bal[k4] = v; else delete ps[i].bal[k4]; });
+      H.render();
+    }, [qk(2), qk(3)]);
+    r = await br();
+    check('동점이면 "동점" 표시(2표 / 2표, 50% / 50%)', r.no === 'Q 3/12' && r.votes.join(',') === '2표,2표' && r.pcts.join(',') === '50%,50%' && r.vs === '동점' && r.title.includes('동점') && r.win.join(',') === 'true,true', `${r.votes.join(' / ')} · ${r.vs}`);
+    await shot(host, '01-tv-tastes-balance-tie');
+    await host.keyboard.press('ArrowRight');
+    r = await br();
+    check('아직 답 안 한 사람은 "미응답 n명"(1표 / 2표)', r.no === 'Q 4/12' && r.none === '미응답 1명' && r.votes.join(',') === '1표,2표' && r.pcts.join(',') === '33%,67%', `${r.votes.join(' / ')} · ${r.none}`);
+    await host.evaluate(([k3, k4]) => { const H = window.__hankyeon; H.G.players.forEach((p, i) => { [p.bal[k3], p.bal[k4]] = H.G._keep[i]; }); delete H.G._keep; H.sync(); }, [qk(2), qk(3)]);
+    for (let i = 0; i < 9; i++) await host.keyboard.press('ArrowRight');
+    r = await br();
+    check('마지막 문항(Q 12/12)에서는 더 넘어가지 않음', r.no === 'Q 12/12' && r.next && onlyQ(r, 11) && r.votes.join(',') === '1표,3표');
     await host.click('[data-act="tt-tab"][data-v="tastes"]');
     await host.waitForSelector('.tt-card');
 
@@ -490,6 +535,11 @@ try {
     await host.waitForSelector('.tt-card');
     cards = await tvCards();
     check('화면을 다시 열어도 같은 카드 순서(글자 A~D가 같은 사람)', cards.map((c) => c.id).join(',') === order.join(',') && cards.every((c, i) => c.label === LABELS[i]));
+    await host.click('[data-act="tt-tab"][data-v="bal"]');
+    await host.waitForSelector('.br');
+    check('다시 열면 밸런스 결과는 1번 문항부터', (await br()).no === 'Q 1/12');
+    await host.click('[data-act="tt-tab"][data-v="tastes"]');
+    await host.waitForSelector('.tt-card');
 
     // 다시 가리기
     await host.click('[data-act="tt-hide"]');
@@ -557,10 +607,13 @@ try {
     const na = want.filter((v) => v === 'a').length;
     const pcts = await host.locator('.bal-pct').allTextContents();
     check(`밸런스 Q${q + 1}: 비율 ${na * 25}% / ${100 - na * 25}%`, pcts.join(',') === `${na * 25}%,${100 - na * 25}%`, pcts.join(','));
+    const nvotes = await host.locator('.bal .bal-n').allTextContents();
+    check(`밸런스 Q${q + 1}: 몇 표인지도 표시(${na}표 / ${4 - na}표)`, nvotes.join(',') === `${na}표,${4 - na}표`, nvotes.join(','));
     const aNames = await host.locator('.bal-card.a .chip').allTextContents();
     check(`밸런스 Q${q + 1}: 누가 어느 쪽인지 이름 공개`, aNames.join(',') === NAMES.filter((_, i) => want[i] === 'a').join(','), aNames.join(','));
     if (q === 0) {
       await phones[3].page.waitForSelector('.bar.mine');
+      check('휴대폰 결과에도 몇 표인지 표시', (await phones[3].page.locator('.bar b').allTextContents()).join(',') === `${na}표${na * 25}%,${4 - na}표${100 - na * 25}%`);
       await sleep(700);
       await shot(host, '02-tv-balance-result');
       await shot(phones[3].page, '02-phone-balance-result');
@@ -781,6 +834,141 @@ try {
   check('마무리 화면에서 "게임 더 하기"로 돌아갈 수 있음', true);
   await host.click('[data-act="end"]');
   await waitPhase('end');
+
+  // ───────── 6. 참가자 전체 리셋 ─────────
+  step('6. 참가자 전체 리셋');
+  await host.click('[data-act="menu"]');
+  await waitPhase('menu');
+  {
+    const KEYS = ['hankyeon-me-v1', 'hankyeon-draft-v1', 'hankyeon-tastes-v1'];
+    const stored = (page) => page.evaluate((keys) => keys.map((k) => localStorage.getItem(k)), KEYS);
+    const firstScreen = (page) => page.evaluate(() => ({ name: document.querySelector('#nameInput').value, note: (document.querySelector('.reset-note') || {}).textContent || '', room: (document.querySelector('.room-line') || {}).textContent || '', url: location.search }));
+    const tasteBoxes = (page) => page.evaluate(() => [...document.querySelectorAll('[data-taste]')].map((el) => el.value).join('|'));
+    const words = () => host.evaluate(() => window.__hankyeon.wordPool().map((w) => (typeof w === 'string' ? w : w.word || w.text || JSON.stringify(w))));
+    const openReset = async () => { await host.click('.lobby-actions [data-act="reset"]'); await host.waitForSelector('#confirm:not([hidden])'); };
+    const closed = async () => { await sleep(250); return !(await host.locator('#confirm').isVisible()) && (await G()).players.length === 5; };
+
+    check('게임 고르기 화면에 "참가자 전체 리셋" 버튼', (await host.locator('.menu-foot [data-act="reset"]').textContent()).includes('참가자 전체 리셋'));
+    await shot(host, '06-tv-reset-button-menu');
+    await host.click('[data-act="lobby"]');
+    await waitPhase('lobby');
+    check('대기 화면(로비)에도 "참가자 전체 리셋" 버튼', (await host.locator('.lobby-actions [data-act="reset"]').isVisible()) && (await host.locator('.lobby-actions [data-act="reset"]').textContent()).includes('참가자 전체 리셋'));
+    await shot(host, '06-tv-reset-button');
+
+    // 문항을 고쳐 둔다(리셋해도 남아야 한다)
+    await host.click('#editBalanceBtn');
+    await host.waitForSelector('#editor:not([hidden])');
+    await host.fill('#edText', '산타 vs 루돌프\n눈사람 vs 눈싸움\n트리 vs 리스');
+    await host.click('[data-act="ed-save"]');
+    await host.waitForSelector('#editor', { state: 'hidden' });
+    await host.click('#editWordsBtn');
+    await host.waitForSelector('#editor:not([hidden])');
+    await host.fill('#edText', '산타\n루돌프\n눈사람\n트리');
+    await host.click('[data-act="ed-save"]');
+    await host.waitForSelector('#editor', { state: 'hidden' });
+    check('리셋 전: 밸런스 질문 3개·제시어 4개로 고쳐 둠', (await pool()).length === 3 && (await words()).length === 4);
+
+    // 한 명(영희)은 화면이 꺼져 연결이 끊긴 상태로 만든다. 휴대폰에는 예전 기록이 그대로 남아 있다.
+    const off = phones[2].page;
+    const offStored = await stored(off);
+    await off.goto('about:blank');
+    await waitHost(() => !window.__hankyeon.G.players.find((p) => p.name === '영희').connected, null, 40000);
+    const before = await G();
+    const beforeQr = await host.locator('#qr').innerHTML();
+    const beforeUrl = await host.locator('#joinUrl').textContent();
+    check('리셋 전: 참가자 5명(1명은 연결 끊김), 휴대폰에 기록이 남아 있음', before.players.length === 5 && before.players.filter((p) => p.connected).length === 4 && JSON.parse(offStored[0]).name === '영희' && JSON.parse(offStored[0]).epoch === before.epoch);
+
+    // 확인 창: 실수로 눌러도 바로 지워지지 않는다
+    await openReset();
+    const cf = (await host.locator('.cf-box').innerText()).replace(/\s+/g, ' ');
+    check('확인 창: "참가자·취향·밸런스 답·점수가 모두 지워지고 모두 처음부터 다시 입장해요"', cf.includes('참가자·취향·밸런스 답·점수가 모두 지워지고 모두 처음부터 다시 입장해요') && cf.includes(`방 코드 ${before.code}`) && cf.includes('5명'), cf);
+    check('확인 창의 초점은 "취소"(실수 방지)', (await host.evaluate(() => document.activeElement && document.activeElement.id)) === 'cfNo');
+    await shot(host, '06-tv-reset-confirm');
+    await host.keyboard.press('Space');
+    const viaSpace = await closed();
+    await openReset();
+    await host.keyboard.press('Enter');
+    const viaEnter = await closed();
+    await openReset();
+    await host.keyboard.press('Escape');
+    const viaEsc = await closed();
+    await openReset();
+    await host.click('#cfNo');
+    const viaCancel = await closed();
+    check('스페이스바·엔터·Esc·"취소"로는 리셋되지 않음(참가자 그대로)', viaSpace && viaEnter && viaEsc && viaCancel && (await G()).epoch === before.epoch, [viaSpace, viaEnter, viaEsc, viaCancel].join(','));
+
+    // 리셋
+    await openReset();
+    await host.click('#cfYes');
+    await waitHost(() => window.__hankyeon.G.players.length === 0);
+    const after = await G();
+    check('리셋(TV): 참가자·취향·밸런스 답·점수·진행 기록이 비워지고 대기 화면으로', after.phase === 'lobby' && after.players.length === 0 && !after.played && after.round === 0 && Object.keys(after.counts).length === 0 && after.balShown.length === 0 && after.usedWords.length === 0 && after.tasteOrder.length === 0 && after.balance === null && after.draw === null && (await host.locator('#playerCount').textContent()).startsWith('0/') && (await host.locator('.slot.ready').count()) === 0 && !(await host.locator('#confirm').isVisible()));
+    check('리셋(TV): 방 코드·QR·참가 주소는 그대로', after.code === before.code && (await host.locator('#code').textContent()) === before.code && (await host.locator('#qr').innerHTML()) === beforeQr && (await host.locator('#joinUrl').textContent()) === beforeUrl);
+    check('리셋(TV): 설정과 고친 밸런스 질문·제시어는 유지', JSON.stringify(after.settings) === JSON.stringify(before.settings) && (await pool()).map((q) => q.a).join(',') === '산타,눈사람,트리' && (await words()).length === 4 && (await host.locator('#editBalanceBtn').textContent()).includes('3개 · 직접 고침'));
+    check('리셋 회차(epoch)가 바뀜', !!after.epoch && after.epoch !== before.epoch);
+    await shot(host, '06-tv-reset-done');
+
+    // 연결돼 있던 휴대폰 4대
+    const live = [phones[0], phones[1], phones[3], late];
+    for (const ph of live) await ph.page.waitForSelector('.reset-note', { timeout: 30000 });
+    const screens = [];
+    const stores = [];
+    for (const ph of live) { screens.push(await firstScreen(ph.page)); stores.push(await stored(ph.page)); }
+    check('리셋(휴대폰): 연결된 폰 모두 첫 화면(이름 입력)으로, 이름 칸은 비어 있고 "새로 시작했어요" 안내', screens.every((v) => v.name === '' && v.note.includes('새로 시작했어요')), JSON.stringify(screens[0]));
+    check('리셋(휴대폰): 방 코드는 채워 둔 채로', screens.every((v) => v.room.includes(before.code) && v.url.includes(`room=${before.code}`)));
+    check('리셋(휴대폰): 저장된 이름·취향·답(localStorage)이 지워짐', stores.every((v) => v.every((x) => x === null)), JSON.stringify(stores[0]));
+    await shot(phones[0].page, '06-phone-reset-first');
+
+    // 같은 휴대폰·같은 이름으로 다시 입장 → 새 참가자
+    const p0 = phones[0].page;
+    await p0.fill('#nameInput', NAMES[0]);
+    await p0.click('#nameForm button');
+    await p0.waitForSelector('#tasteForm', { timeout: 30000 });
+    {
+      const g = await G();
+      const np = g.players[0] || {};
+      const oldP = before.players.find((p) => p.name === NAMES[0]);
+      check('리셋 후 같은 휴대폰·같은 이름으로 들어오면 새 참가자로 받음(취향·답·점수 없음)', g.players.length === 1 && np.name === NAMES[0] && np.id !== oldP.id && np.key !== oldP.key && !np.tastes && Object.keys(np.bal || {}).length === 0 && np.score === 0, JSON.stringify({ id: np.id, old: oldP.id }));
+      check('휴대폰 취향 칸도 비어 있음(예전 글자가 미리 채워지지 않음)', (await tasteBoxes(p0)) === '||' && (await p0.locator('.reset-note').count()) === 0);
+      await fillTastes(p0, ['새 취향 하나', '새 취향 둘', '새 취향 셋']);
+      await p0.waitForSelector('.balq', { timeout: 30000 });
+      check('밸런스 질문도 1번부터 새로 고름(고친 질문 3개)', (await p0.locator('.bal-prog span').textContent()) === '1 / 3' && (await p0.locator('.balq [data-act="bal"].picked, .balq [data-act="bal"].on').count()) === 0);
+    }
+
+    // 리셋 때 꺼져 있던 휴대폰(영희): 예전 기록을 든 채로 다시 붙는다
+    await off.goto(`${BASE}/play.html?room=${before.code}`);
+    await off.waitForSelector('.reset-note', { timeout: 60000 });
+    {
+      const v = await firstScreen(off);
+      const g = await G();
+      check('리셋 때 끊겨 있던 휴대폰: 다시 붙어도 옛 기록으로 이어지지 않고 첫 화면부터', v.name === '' && v.note.includes('새로 시작했어요') && v.room.includes(before.code) && (await stored(off)).every((x) => x === null) && g.players.length === 1 && !g.players.some((p) => p.name === '영희'), JSON.stringify(v));
+      await off.fill('#nameInput', '영희');
+      await off.click('#nameForm button');
+      await off.waitForSelector('#tasteForm', { timeout: 30000 });
+      check('그 휴대폰도 이름부터 다시 입장하면 새 참가자', (await G()).players.length === 2 && (await tasteBoxes(off)) === '||');
+    }
+
+    // 새 방 만들기 → 예전 방 기록을 가진 휴대폰이 새 방에 들어올 때
+    const p0Stored = await stored(p0);
+    await host.click('[data-act="newroom"]'); // 확인 창은 자동 수락
+    await host.waitForFunction((old) => window.__hankyeon && /^\d{4}$/.test(window.__hankyeon.G.code) && window.__hankyeon.G.code !== old, before.code, { timeout: 30000 });
+    const fresh = await G();
+    check('새 방 만들기: 새 방 코드·새 회차, 고친 문항은 유지', fresh.code !== before.code && fresh.epoch !== after.epoch && fresh.players.length === 0 && (await pool()).length === 3);
+    await p0.goto(`${BASE}/play.html?room=${fresh.code}`);
+    await p0.waitForSelector('#nameInput');
+    {
+      const v = await firstScreen(p0);
+      check('새 방에 들어온 휴대폰: 예전 이름이 미리 채워지지 않고 예전 기록은 지워짐', JSON.parse(p0Stored[0]).name === NAMES[0] && v.name === '' && v.note === '' && v.room.includes(fresh.code) && (await stored(p0)).every((x) => x === null), JSON.stringify(v));
+      await p0.fill('#nameInput', NAMES[0]);
+      await p0.click('#nameForm button');
+      await p0.waitForSelector('#tasteForm', { timeout: 30000 });
+      const g = await G();
+      check('새 방에서도 취향·답 없이 처음부터 입장', g.players.length === 1 && !g.players[0].tastes && Object.keys(g.players[0].bal || {}).length === 0 && (await tasteBoxes(p0)) === '||');
+    }
+    await off.goto(`${BASE}/play.html`); // 방 코드 없이(QR 없이) 연 경우
+    await off.waitForSelector('#roomInput');
+    check('방 코드 없이 열어도 예전 이름이 미리 채워지지 않음', (await off.inputValue('#nameInput')) === '' && (await off.inputValue('#roomInput')) === '');
+  }
   await T.finish();
 } catch (err) {
   await T.finish(err);

@@ -77,12 +77,13 @@ const overflow = () => set(() => {
   if (side.getBoundingClientRect().height) inside(side, '*', 'side ');
   const ed = document.querySelector('#editor');
   if (!ed.hidden) inside(document.documentElement, '.ed-box, .ed-box *', 'editor ');
+  if (!document.querySelector('#confirm').hidden) inside(document.documentElement, '.cf-box, .cf-box *', 'confirm ');
   // 글자가 잘린 이름·제목이 있는지(말줄임 허용 요소는 제외)
-  for (const el of document.querySelectorAll('.game-card b, .bal-card p, .q-title, .lobby-title, .menu-head h1, .bye h1, .tt-head h1, .tt-name span, .tb-p')) {
+  for (const el of document.querySelectorAll('.game-card b, .bal-card p, .q-title, .lobby-title, .menu-head h1, .bye h1, .tt-head h1, .tt-name span, .br .q-title, .br-nav .btn')) {
     if (el.getBoundingClientRect().width && el.scrollWidth > el.clientWidth + 2) out.push('잘림 ' + el.className);
   }
   // 취향 카드·밸런스 답 표: 글자가 제 칸 밖으로 나가거나 잘리지 않는지
-  for (const box of document.querySelectorAll('.tt-card, .tt-card li, .tb-row > span')) {
+  for (const box of document.querySelectorAll('.tt-card, .tt-card li, .bal-card, .cf-box')) {
     const m = box.getBoundingClientRect();
     for (const el of box.children) {
       const r = el.getBoundingClientRect();
@@ -114,6 +115,10 @@ await scene('xmas-editor-error');
 await page.click('[data-act="ed-tab"][data-v="words"]');
 await scene('xmas-editor-words');
 await set(() => { document.querySelector('#editor').hidden = true; });
+// 참가자 전체 리셋 확인 창
+await page.click('.lobby-actions [data-act="reset"]');
+await scene('xmas-reset-confirm');
+await page.keyboard.press('Escape');
 // 참가자 취향 보기: 8명(한 명은 쓰는 중). 이름을 가린 상태 → 일부 공개 → 전체 공개, 밸런스 답 표, 6명·4명일 때
 await scene('xmas-tastes-8-hidden', (G) => { G.phase = 'tastes'; G.stage = null; G.show = { from: 'lobby', tab: 'tastes' }; G.tasteShown = []; }, '08-tv-tastes-8p-hidden');
 {
@@ -137,7 +142,22 @@ await scene('xmas-tastes-8', (G) => { G.tasteShown = G.players.map((p) => p.id);
   console.log(`${tag} 취향 8명 전체 공개 한 화면: 카드 ${info.cards}장, 이름 ${info.name.toFixed(2)}rem(8자 이름 ${info.long.toFixed(2)}rem), 취향 ${info.item.toFixed(2)}rem 이상 ${ok ? 'OK' : '확인 필요'}`);
 }
 await set(() => { const G = window.__hankyeon.G; G.players[4].name = G._name; delete G._name; });
-await scene('xmas-tastes-bal-8', (G) => { G.show.tab = 'bal'; }, '08-tv-tastes-balance-8p');
+// 밸런스 결과(한 문항씩): 이름 가린 상태, 이름 공개, 8명이 한쪽으로 몰린 경우, 동점 + 미응답
+await scene('xmas-tastes-bal-8', (G) => { G.show.tab = 'bal'; G.show.q = 0; G.show.who = false; }, '08-tv-tastes-balance-8p');
+await scene('xmas-tastes-bal-8-names', (G) => { G.show.who = true; }, '08-tv-tastes-balance-8p-names');
+await scene('xmas-tastes-bal-8-oneside', (G, H) => { const q = H.balancePool()[1]; const k = q.a + '|' + q.b; G._bal = G.players.map((p) => p.bal[k]); G.players.forEach((p) => { p.bal[k] = 'a'; }); G.show.q = 1; G.show.who = true; });
+await scene('xmas-tastes-bal-8-tie', (G, H) => { const q = H.balancePool()[1]; const k = q.a + '|' + q.b; G.players.forEach((p, i) => { if (i >= 6) delete p.bal[k]; else p.bal[k] = i % 2 ? 'a' : 'b'; }); G.show.who = true; }, '08-tv-tastes-balance-8p-tie');
+{
+  const info = await set(() => {
+    const t = (sel) => [...document.querySelectorAll(sel)].map((el) => el.textContent.trim());
+    const px = (sel) => Math.min(...[...document.querySelectorAll(sel)].map((el) => parseFloat(getComputedStyle(el).fontSize))) / parseFloat(getComputedStyle(document.documentElement).fontSize);
+    return { cards: document.querySelectorAll('.br .bal-card').length, votes: t('.br .bal-n').join('/'), vs: t('.br .vs')[0], none: t('.br-none')[0] || '', chips: document.querySelectorAll('.br .chip').length, n: px('.br .bal-n'), text: px('.br .bal-card p'), chip: px('.br .chip') };
+  });
+  const ok = info.cards === 2 && info.votes === '3표/3표' && info.vs === '동점' && info.none === '미응답 2명' && info.chips === 6 && info.n >= 5 && info.text >= 2.4 && info.chip >= 1.4;
+  if (!ok) bad++;
+  console.log(`${tag} 밸런스 결과 8명 한 문항: 카드 ${info.cards}장, ${info.votes} ${info.vs} ${info.none}, 이름 ${info.chips}개, 표 수 ${info.n.toFixed(1)}rem·문구 ${info.text.toFixed(1)}rem·이름 ${info.chip.toFixed(1)}rem ${ok ? 'OK' : '확인 필요'}`);
+}
+await set(() => { const H = window.__hankyeon; const G = H.G; const q = H.balancePool()[1]; const k = q.a + '|' + q.b; G.players.forEach((p, i) => { if (G._bal[i]) p.bal[k] = G._bal[i]; else delete p.bal[k]; }); delete G._bal; G.show.q = 0; G.show.who = false; });
 await scene('xmas-tastes-6', (G) => { G.show.tab = 'tastes'; G._all = G.players; G.players = G._all.slice(0, 6); G.tasteShown = [1, 3]; });
 await scene('xmas-tastes-4', (G) => { G.players = G._all.slice(0, 4); G.tasteShown = [2]; });
 await scene('xmas-tastes-menu', (G) => { G.players = G._all; delete G._all; G.show.from = 'menu'; G.tasteShown = []; });
@@ -159,7 +179,7 @@ await page.click('[data-act="mode"][data-v="full"]');
 await fill();
 await set(() => { window.__hankyeon.G.players[5].profile = null; window.__hankyeon.render(); }); // 한 명은 소개 쓰는 중
 await scene('full-lobby');
-await scene('full-tastes-bal', (G) => { G.phase = 'tastes'; G.show = { from: 'lobby', tab: 'bal' }; });
+await scene('full-tastes-bal', (G) => { G.phase = 'tastes'; G.show = { from: 'lobby', tab: 'bal', q: 0, who: true }; });
 await scene('full-menu', (G) => { G.phase = 'menu'; G.played = true; G.round = 1; G.counts = { balance: 1 }; });
 await scene('full-tmi-vote', (G) => { G.stage = 'tmi'; G.phase = 'vote'; G.deadline = Date.now() + 12000; G.totalMs = 20000; G.tmi = { idx: 0, list: [{ pid: 2, q: '남들은 별로라는데 나만 좋아하는 것은?', a: '비 오는 날 창문 열고 듣는 빗소리와 눅눅한 과자 조합', votes: { 1: 2, 3: 4 }, correct: 0, total: 0 }] }; });
 await scene('full-tmi-reveal', (G) => { G.phase = 'reveal'; G.deadline = null; G.gains = { 1: 100, 5: 100 }; G.tmi.list[0].votes = { 1: 2, 3: 4, 4: 1, 5: 2, 6: 8, 7: 4, 8: 3 }; G.tmi.list[0].correct = 2; G.tmi.list[0].total = 7; });

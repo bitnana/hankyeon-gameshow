@@ -168,6 +168,7 @@ try {
     if (q === 0) {
       const pcts = await host.locator('.bal-pct').allTextContents();
       check('밸런스: 비율 표시 75% / 25%', pcts.join(',') === '75%,25%', pcts.join(','));
+      check('밸런스: 몇 표인지도 표시(3표 / 1표)', (await host.locator('.bal .bal-n').allTextContents()).join(',') === '3표,1표');
       const aNames = await host.locator('.bal-card.a .chip').allTextContents();
       check('밸런스: 어느 쪽인지 이름 공개', aNames.join(',') === '민지,철수,영희', aNames.join(','));
       await phones[3].page.waitForSelector('.bar.mine');
@@ -512,6 +513,26 @@ try {
   await host.click('[data-act="skip"]'); // 진행 중(확인 창 자동 수락)
   await waitPhase('menu');
   check('안내 화면·진행 중 모두 "게임 고르기로" 돌아가기', true);
+
+  // ───────── 6. 참가자 전체 리셋(전체 게임쇼 모드) ─────────
+  step('6. 참가자 전체 리셋');
+  {
+    const before = await G();
+    await host.click('.menu-foot [data-act="reset"]');
+    await host.waitForSelector('#confirm:not([hidden])');
+    await host.click('#cfYes');
+    await waitHost(() => window.__hankyeon.G.players.length === 0);
+    const g = await G();
+    check('리셋: 참가자·점수·소개·진행 기록이 비워지고 로비로, 방 코드·모드는 그대로', g.phase === 'lobby' && g.code === before.code && g.settings.mode === 'full' && g.tmi === null && g.lie === null && g.draw === null && !g.played && g.epoch !== before.epoch);
+    for (const ph of phones) await ph.page.waitForSelector('.reset-note', { timeout: 30000 });
+    const ls = await phones[0].page.evaluate(() => ['hankyeon-me-v1', 'hankyeon-draft-v1', 'hankyeon-tastes-v1'].map((k) => localStorage.getItem(k)));
+    check('리셋: 휴대폰은 첫 화면으로, 저장된 이름·취향·소개가 지워짐', ls.every((x) => x === null) && (await phones[0].page.inputValue('#nameInput')) === '' && (await phones[0].page.locator('.logo').textContent()).includes('TMI 게임쇼') && (await phones[0].page.locator('.room-line').textContent()).includes(before.code));
+    await phones[0].page.fill('#nameInput', '민지');
+    await phones[0].page.click('#nameForm button');
+    await phones[0].page.waitForSelector('#tasteForm', { timeout: 30000 });
+    const again = await G();
+    check('리셋 후 같은 이름으로 들어오면 새 참가자(소개·점수 없음)', again.players.length === 1 && again.players[0].score === 0 && !again.players[0].profile && !again.players[0].tastes);
+  }
   await T.finish();
 } catch (err) {
   await T.finish(err);
