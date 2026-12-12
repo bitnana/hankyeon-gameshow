@@ -130,11 +130,24 @@ body.phone {
 .guess-form { display: flex; gap: 0.5rem; }
 .guess-form .text-input { flex: 1; min-width: 0; font-size: 1.2rem; }
 .guess-form .btn { flex: none; font-size: 1.1rem; padding: 0 1.1em; }
-.log { display: flex; flex-direction: column; gap: 0.35rem; }
-.log-item { background: var(--ivory-2); border-radius: 0.8rem; padding: 0.45rem 0.8rem; display: flex; justify-content: space-between; gap: 0.5rem; animation: rise-in 0.2s ease; }
-.log-item em { font-style: normal; color: var(--walnut-soft); white-space: nowrap; }
-.log-item.close { background: var(--terra-soft); }
-.log-item.close em { color: var(--terra-dark); font-weight: 700; }
+/* 캐치마인드: 내가 낸 답(맞았는지는 정답 공개 때까지 알려 주지 않는다) */
+.sent-card { background: var(--green-soft); border-radius: 1rem; padding: 0.7rem 1rem; display: flex; flex-direction: column; align-items: center; gap: 0.2rem; text-align: center; animation: rise-in 0.2s ease; }
+.sent-tag { font-size: 0.95rem; color: var(--green); font-weight: 700; }
+.sent-tag small { font-weight: 400; color: var(--walnut); }
+.sent-card b { font-family: var(--font-title); font-weight: 400; font-size: 1.7rem; line-height: 1.25; color: var(--walnut-dark); overflow-wrap: anywhere; }
+.sent-none { text-align: center; color: var(--walnut-soft); font-size: 0.95rem; }
+.tmi-a.none { font-size: 1.1rem; color: var(--walnut-soft); }
+/* 모두의 답 */
+.ans-list { width: 100%; display: flex; flex-direction: column; gap: 0.4rem; }
+.ans-row { background: var(--paper); border-radius: 0.9rem; padding: 0.5rem 0.9rem; display: flex; align-items: baseline; gap: 0.6rem; text-align: left; }
+.ans-row.me { box-shadow: inset 0 0 0 2px var(--terra); }
+.ans-name { flex: none; font-size: 0.95rem; color: var(--walnut); white-space: nowrap; }
+.ans-name em { font-style: normal; font-size: 0.8em; background: var(--terra); color: #fff; border-radius: 999px; padding: 0.05em 0.5em; }
+.ans-text { flex: 1; min-width: 0; text-align: right; font-family: var(--font-title); font-size: 1.25rem; line-height: 1.25; color: var(--walnut-dark); overflow-wrap: anywhere; }
+.ans-row.empty .ans-text { font-family: var(--font-body); font-size: 0.95rem; color: var(--walnut-soft); }
+.ans-mark { flex: none; font-family: var(--font-title); font-size: 0.95rem; color: var(--green); white-space: nowrap; }
+.ans-row.ok { background: var(--green-soft); }
+.ans-row.no .ans-text { opacity: 0.6; }
 
 /* 그림판 */
 body.drawing-mode { position: fixed; inset: 0; overflow: hidden; }

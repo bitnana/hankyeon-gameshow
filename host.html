@@ -42,7 +42,11 @@
           <div id="lobbyPlayers" class="lobby-players"></div>
           <div id="settings" class="settings"></div>
           <div class="lobby-actions">
-            <button id="startBtn" class="btn btn-primary btn-xl" data-act="start" disabled>파티 게임 시작 ▶</button>
+            <!-- 크리스마스 모드: 게임마다 시작 버튼. 전체 모드: '게임쇼 시작' 하나(#startBtn) -->
+            <button id="startBalBtn" class="btn btn-primary btn-game" data-act="start-game" data-v="balance" disabled>🥂 밸런스 게임 시작</button>
+            <button id="startDrawBtn" class="btn btn-primary btn-game" data-act="start-game" data-v="draw" disabled>☃️ 캐치마인드 시작</button>
+            <span class="la-break"></span>
+            <button id="startBtn" class="btn btn-ghost" data-act="start" disabled>게임 고르기 ▶</button>
             <button class="btn btn-reset" data-act="reset">🔄 참가자 전체 리셋</button>
             <button class="btn btn-ghost" data-act="newroom">새 방 만들기</button>
             <button class="btn btn-ghost" data-act="fullscreen">전체 화면</button>

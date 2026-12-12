@@ -418,42 +418,59 @@ try {
 
     for (const gph of guessers) await gph.page.waitForSelector('#guessInput');
     const guess = async (ph, text) => { await ph.page.fill('#guessInput', text); await ph.page.press('#guessInput', 'Enter'); };
-    // 오답 → TV에 흘러감
+    const scoreBefore = (await G()).players.map((p) => p.score).join(',');
+    const plain = word.replace(/ /g, '');
+    const sentCount = (n) => waitHost((k) => Object.keys(window.__hankyeon.G.draw.turn.answers).length === k, n);
+    // 답을 내면 TV에는 제출 여부만 나온다(무엇을 적었는지, 맞았는지는 가림)
     await guess(guessers[0], '전혀다른답');
-    await host.waitForSelector('.fi:has-text("전혀다른답")');
-    check(`그림 ${turn + 1}: 틀린 답이 TV에 표시`, true);
-    // 아까운 답 → TV에는 가려서 표시
-    const near = [...word.replace(/ /g, '')].slice(0, -1).join('') + '훗';
+    await sentCount(1);
+    await host.waitForSelector('.fi.sent');
+    check(`그림 ${turn + 1}: 낸 답은 TV에 보이지 않고 제출 여부만`, !(await host.locator('#drawView').textContent()).includes('전혀다른답') && (await host.locator('.dv-count').textContent()).includes('1/3명'));
+    // 거의 맞힌 답도 그리는 동안에는 아무 표시가 없다
+    const near = [...plain].slice(0, -1).join('') + '훗';
     await guess(guessers[1], near);
-    await host.waitForSelector('.fi.close');
-    check(`그림 ${turn + 1}: 거의 맞힌 답은 TV에 가려서 표시`, !(await host.locator('#dvFeed').textContent()).includes(near));
-    await guessers[1].page.waitForSelector('.log-item.close');
+    await sentCount(2);
+    await guessers[1].page.waitForSelector('.sent-card');
+    check(`그림 ${turn + 1}: 휴대폰에는 "제출 완료"만(아까운 답·정답 여부를 알려 주지 않음)`, (await guessers[1].page.locator('.sent-card b').textContent()) === near && !/정답!|아까워요|땡/.test(await guessers[1].page.locator('#app').innerText()) && !(await host.locator('#drawView').textContent()).includes(near));
     if (turn === 0) {
       await sleep(300);
       await shot(host, '04-tv-draw-drawing');
       await shot(drawer.page, '04-phone-draw-pad');
       await shot(guessers[1].page, '04-phone-draw-guess');
     }
-    // 정답: 띄어쓰기를 빼고 입력해도 인정
-    await guess(guessers[0], word.replace(/ /g, ''));
-    await guessers[0].page.waitForSelector('.gain');
+    // 답 바꾸기 → 정답(띄어쓰기를 빼도 인정). 마지막으로 낸 답이 그 사람 답
+    await guess(guessers[0], plain);
+    await waitHost(([id, x]) => { const a = window.__hankyeon.G.draw.turn.answers[id]; return !!a && a.text === x; }, [ids[guessers[0].name], plain]);
+    await sleep(2000); // 먼저 낸 사람이 더 높은 점수를 받는지 보려고 간격을 둔다
     await guess(guessers[1], word);
-    await guessers[1].page.waitForSelector('.gain');
-    if (turn === 0) await shot(guessers[0].page, '04-phone-draw-correct');
-    if (turn % 2 === 0) {
-      // 한 명은 못 맞힘 → 방장이 마감
-      await sleep(300);
-      await next();
-    } else {
-      await guess(guessers[2], word);
+    await waitHost(([id, x]) => { const a = window.__hankyeon.G.draw.turn.answers[id]; return !!a && a.text === x; }, [ids[guessers[1].name], word]);
+    // 세 번째 사람: 짝수 번째 그림은 아까운 답(오답), 홀수 번째 그림은 정답
+    await guess(guessers[2], turn % 2 === 0 ? near : word);
+    await sentCount(3);
+    await sleep(1500);
+    check(`그림 ${turn + 1}: 모두 답을 내도 저절로 끝나지 않고, 점수도 아직 그대로`, (await G()).phase === 'drawing' && (await G()).players.map((p) => p.score).join(',') === scoreBefore && (await guessers[0].page.locator('.gain').count()) === 0);
+    await next(); // 그만 그리기
+    await waitPhase('closed', 'draw');
+    check(`그림 ${turn + 1}: 그리기 끝 → 답은 아직 가림, 다음 버튼 "답 공개"`, (await host.locator('#nextLabel').textContent()) === '답 공개 ▶' && !(await host.locator('#drawView').textContent()).includes(near) && !(await host.locator('#drawView').textContent()).includes(word));
+    await next(); // 답 공개
+    await waitPhase('answers', 'draw');
+    await guessers[2].page.waitForSelector('.ans-row');
+    {
+      const rows = await host.locator('#dvFeed .fi span').allTextContents();
+      check(`그림 ${turn + 1}: 답 공개 → 적은 답이 모두 보이고 맞았는지는 표시하지 않음, 점수 그대로`, rows.length === 3 && rows.includes(plain) && rows.includes(word) && (await host.locator('#dvFeed .fi.ok, #dvFeed .fi em').count()) === 0 && (await host.locator('#dvHint .answer').count()) === 0 && (await host.locator('#nextLabel').textContent()) === '정답 공개 ▶' && (await G()).players.map((p) => p.score).join(',') === scoreBefore && (await guessers[2].page.locator('.ans-row.ok, .gain').count()) === 0, rows.join(' / '));
+      if (turn === 0) { await shot(host, '04-tv-draw-answers'); await shot(guessers[2].page, '04-phone-draw-answers'); }
     }
+    await next(); // 정답 공개
     await waitPhase('reveal', 'draw');
+    await guessers[0].page.waitForSelector('.gain');
+    if (turn === 0) await shot(guessers[0].page, '04-phone-draw-correct');
     g = await G();
     const t = g.draw.turn;
     const nCorrect = turn % 2 === 0 ? 2 : 3;
-    const pts = Object.values(t.guessed).map((x) => x.pts);
-    check(`그림 ${turn + 1}: 맞힌 사람 ${nCorrect}/3, 빨리 맞힐수록 높은 점수(50~150)`, t.correct === nCorrect && t.total === 3 && pts.every((x) => x >= 50 && x <= 150) && pts[0] >= pts[pts.length - 1], pts.join(','));
+    const pts = [guessers[0], guessers[1]].map((ph) => t.guessed[ids[ph.name]].pts);
+    check(`그림 ${turn + 1}: 정답 공개 때 점수 반영 — 맞힌 사람 ${nCorrect}/3, 빨리 낸 사람이 높은 점수(50~150)`, t.correct === nCorrect && t.total === 3 && Object.values(t.guessed).every((x) => x.pts >= 50 && x.pts <= 150) && pts[0] > pts[1], pts.join(','));
     check(`그림 ${turn + 1}: 그린 사람 점수 = 150 × 맞힌 비율`, t.drawerPts === Math.round((150 * nCorrect) / 3), String(t.drawerPts));
+    check(`그림 ${turn + 1}: TV에 맞힌 사람 ✅ 표시${turn % 2 === 0 ? ', 아까운 답은 🤏' : ''}`, (await host.locator('#dvFeed .fi.ok').count()) === nCorrect && (await host.locator('#dvFeed .fi.close').count()) === (turn % 2 === 0 && plain.length >= 2 ? 1 : 0) && (await host.locator('#dvHint .answer').textContent()) === word);
     for (const ph of phones) expected[ph.name] += g.gains[ids[ph.name]] || 0;
     check(`그림 ${turn + 1}: 공개 화면에 정답 표시`, (await host.locator('#dvBanner').textContent()).includes(word));
     if (turn === 0) {

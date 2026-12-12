@@ -120,6 +120,13 @@ try {
     check('TV 썰매가 제목·버튼을 가리지 않고 눌림도 가로채지 않음', si.overlaps.length === 0 && si.pe === 'none' && si.through, JSON.stringify(si.overlaps));
     await sledGo(host);
   }
+  {
+    const btns = await host.evaluate(() => ['#startBalBtn', '#startDrawBtn', '#startBtn'].map((sel) => { const b = document.querySelector(sel); return { text: b.textContent.trim(), shown: b.getBoundingClientRect().width > 0, off: b.disabled }; }));
+    check('로비에 게임마다 시작 버튼: "밸런스 게임 시작" · "캐치마인드 시작"("파티 게임 시작" 한 개가 아님)', btns[0].shown && btns[0].text.endsWith('밸런스 게임 시작') && btns[1].shown && btns[1].text.endsWith('캐치마인드 시작') && !(await host.locator('#lobbyView').textContent()).includes('파티 게임 시작'), btns.map((b) => b.text).join(' | '));
+    check('참가자가 없을 때는 시작 버튼이 모두 꺼져 있음', btns.every((b) => b.off));
+    check('"게임 고르기" 화면으로 가는 버튼도 남아 있음', btns[2].shown && btns[2].text === '게임 고르기 ▶');
+    check('초성 힌트 설정: "15초 남으면" / "끄기"', (await host.locator('[data-k="hint"]').allTextContents()).join('|') === '15초 남으면|끄기' && (await G()).settings.hint === true);
+  }
   check('"밸런스 질문 수" 설정 없음(질문을 전부 씀)', (await host.locator('[data-k="balanceCount"]').count()) === 0 && !(await host.locator('#settings').textContent()).includes('질문 수'));
   check('크리스마스 모드 설정에 TMI 항목 없음', (await host.locator('[data-k="tmiPer"]').count()) === 0);
   check('전구 줄·눈 꾸밈 표시', await host.evaluate(() => getComputedStyle(document.querySelector('#layout'), '::before').backgroundImage.includes('svg') && document.querySelectorAll('#snow i').length > 10 && getComputedStyle(document.querySelector('#snow')).display !== 'none'));
@@ -130,6 +137,7 @@ try {
     check('전체 게임쇼 모드로 전환: 제목·TMI 설정', g.settings.mode === 'full' && !(await hasClass(host, 'xmas')) && (await host.locator('#lobbyTitle').textContent()) === 'TMI 게임쇼' && (await host.locator('#brandTitle').textContent()) === 'TMI 게임쇼' && (await host.locator('[data-k="tmiPer"]').count()) > 0);
     check('전체 모드에서는 눈·썰매 꾸밈 숨김, 참가 주소에 t=f', (await host.evaluate(() => getComputedStyle(document.querySelector('#snow')).display)) === 'none' && !(await sledShown(host)) && (await host.locator('#joinUrl').textContent()).endsWith(`play.html?room=${code}&t=f`));
     check('전체 모드 밸런스 질문은 다른 목록(10개)', (await pool()).length === 10);
+    check('전체 모드는 "게임쇼 시작" 버튼 하나(게임별 시작 버튼 숨김)', (await host.locator('#startBtn').textContent()) === '게임쇼 시작 ▶' && !(await host.locator('#startBalBtn').isVisible()) && !(await host.locator('#startDrawBtn').isVisible()));
   }
   await host.click('[data-act="mode"][data-v="xmas"]');
   check('다시 크리스마스 모드로 전환', (await G()).settings.mode === 'xmas' && (await hasClass(host, 'xmas')) && (await host.locator('#joinUrl').textContent()).endsWith(`play.html?room=${code}`));
@@ -553,6 +561,7 @@ try {
 
   // ───────── 1. 게임 고르기 ─────────
   step('1. 게임 고르기 화면');
+  check('4명이 준비되면 "밸런스 게임 시작" · "캐치마인드 시작" 버튼이 켜짐', !(await host.locator('#startBalBtn').isDisabled()) && !(await host.locator('#startDrawBtn').isDisabled()) && !(await host.locator('#startBtn').isDisabled()));
   await host.click('#startBtn');
   await waitPhase('menu');
   {
@@ -654,6 +663,33 @@ try {
   const seenChoices = [];
   const usedWords = [];
   const expected = Object.fromEntries(NAMES.map((n) => [n, 0]));
+  // TV 캐치마인드 화면에 지금 보이는 것
+  const tvDraw = () => host.evaluate(() => {
+    const t = (sel) => { const el = document.querySelector(sel); return el ? el.textContent.trim() : ''; };
+    const banner = document.querySelector('#dvBanner');
+    return {
+      text: document.querySelector('#drawView').innerText + '\n' + document.querySelector('#side').innerText,
+      count: t('.dv-count'),
+      rows: [...document.querySelectorAll('#dvFeed .fi')].map((el) => ({ cls: el.className.replace(/^fi\s*/, '').trim(), name: el.querySelector('b').textContent, text: el.querySelector('span').textContent, em: el.querySelector('em') ? el.querySelector('em').textContent : '' })),
+      banner: banner.hidden ? '' : banner.innerText,
+      btns: banner.hidden ? [] : [...banner.querySelectorAll('.btn')].map((b) => ({ text: b.textContent.trim(), off: b.disabled })),
+      answer: t('#dvHint .answer') || null,
+      hint: t('#dvHint').replace(/\s/g, ''),
+      label: t('#dvHintLabel'),
+      next: t('#nextLabel'),
+    };
+  });
+  // 휴대폰에 지금 보이는 것
+  const phoneSees = (page) => page.evaluate(() => ({
+    text: document.querySelector('#app').innerText,
+    h1: document.querySelector('#app h1') ? document.querySelector('#app h1').textContent.trim() : '',
+    gain: document.querySelectorAll('.gain').length,
+    mine: document.querySelector('.sent-card b') ? document.querySelector('.sent-card b').textContent : null,
+    send: document.querySelector('#guessForm button') ? document.querySelector('#guessForm button').textContent : '',
+    rows: [...document.querySelectorAll('.ans-row')].map((el) => ({ name: el.querySelector('.ans-name').firstChild.textContent.trim(), text: el.querySelector('.ans-text').textContent, ok: el.classList.contains('ok'), me: el.classList.contains('me'), mark: el.querySelector('.ans-mark') ? el.querySelector('.ans-mark').textContent : '' })),
+  }));
+  const scores = async () => (await G()).players.map((p) => p.score).join(',');
+  const chosungOf = (w) => host.evaluate(async (x) => (await import('./js/common.js')).chosung(x).replace(/\s/g, ''), w);
   for (let turn = 0; turn < 4; turn++) {
     await waitHost((n) => { const g = window.__hankyeon.G; return g.phase === 'pick' && g.stage === 'draw' && g.draw.pos === n; }, turn);
     let g = await G();
@@ -693,12 +729,51 @@ try {
 
     for (const gph of guessers) await gph.page.waitForSelector('#guessInput');
     const guess = async (ph, text) => { await ph.page.fill('#guessInput', text); await ph.page.press('#guessInput', 'Enter'); };
-    await guess(guessers[0], '전혀다른답');
-    await host.waitForSelector('.fi:has-text("전혀다른답")');
+    const sentCount = (n) => waitHost((k) => Object.keys(window.__hankyeon.G.draw.turn.answers).length === k, n);
+    const answerIs = (ph, text) => waitHost(([id, x]) => { const a = window.__hankyeon.G.draw.turn.answers[id]; return !!a && a.text === x; }, [ids[ph.name], text]);
+    const scoreBefore = await scores();
+    const plain = word.replace(/ /g, ''); // 띄어쓰기를 빼도 정답
+
     if (turn === 0) {
-      check('틀린 답이 TV에 흘러감', true);
+      // 초성 힌트는 시간 비율이 아니라 "남은 시간 15초"에 나온다
+      await host.evaluate(() => { window.__hankyeon.G.deadline = Date.now() + 30000; }); // 80초 중 30초 남음(절반 아래)
+      await sleep(1200);
+      let tv = await tvDraw();
+      check('초성 힌트: 시간이 절반 아래(30초 남음)여도 아직 안 보임', !(await G()).draw.turn.hintOn && !tv.label.includes('초성') && tv.hint !== (await chosungOf(word)), tv.label);
+      await host.evaluate(() => { window.__hankyeon.G.deadline = Date.now() + 16300; });
+      await sleep(500);
+      const early = (await G()).draw.turn.hintOn; // 15초보다 조금 더 남았을 때
+      await waitHost(() => window.__hankyeon.G.draw.turn.hintOn, null, 6000);
+      const rem = await host.evaluate(() => window.__hankyeon.G.deadline - Date.now());
+      tv = await tvDraw();
+      check('초성 힌트: 남은 시간이 15초가 되면 TV에 초성 공개', !early && rem <= 15000 && rem > 13000 && tv.label.includes('초성 힌트') && tv.hint === (await chosungOf(word)), `남은 시간 ${(rem / 1000).toFixed(1)}초 · ${tv.hint}`);
+      await guessers[0].page.waitForFunction(() => document.querySelector('.hint small'));
+      check('초성 힌트: 휴대폰에도 같이 표시', (await guessers[0].page.locator('.hint').textContent()).replace(/\s/g, '').startsWith(await chosungOf(word)) && !(await guessers[0].page.locator('#app').textContent()).includes(word));
+      await host.evaluate(() => { window.__hankyeon.G.deadline = Date.now() + 70000; });
+    }
+    if (turn === 1) {
+      // 초성 힌트 "끄기"
+      await host.evaluate(() => { const g = window.__hankyeon.G; g.settings.hint = false; g.deadline = Date.now() + 9000; });
+      await sleep(1000);
+      check('초성 힌트를 꺼 두면 15초 아래로 내려가도 안 보임', !(await G()).draw.turn.hintOn && !(await tvDraw()).label.includes('초성'));
+      await host.evaluate(() => { const g = window.__hankyeon.G; g.deadline = Date.now() + 70000; g.settings.hint = true; });
+    }
+
+    // 답 제출: 무엇을 적었는지, 맞았는지는 TV·휴대폰 어디에도 나오지 않는다
+    await guess(guessers[0], '전혀다른답');
+    await sentCount(1);
+    await guessers[0].page.waitForSelector('.sent-card');
+    {
+      const tv = await tvDraw();
+      const ph = await phoneSees(guessers[0].page);
+      const sent = tv.rows.filter((r) => r.cls === 'sent');
+      check(`그림 ${turn + 1}: 그리는 동안 TV에는 답 글자 대신 제출 여부만("답 제출 1/3명")`, !tv.text.includes('전혀다른답') && tv.count.includes('1/3명') && tv.rows.length === 3 && sent.length === 1 && sent[0].name === guessers[0].name && sent[0].text === '✏️ 제출' && tv.rows.filter((r) => r.cls === 'wait').every((r) => r.text === '생각 중…'), tv.count);
+      check(`그림 ${turn + 1}: 휴대폰은 "제출 완료 (바꿀 수 있어요)"만, 맞았는지 알려 주지 않음`, ph.mine === '전혀다른답' && ph.text.includes('제출 완료') && ph.text.includes('바꿀 수 있어요') && ph.send === '바꾸기' && !/정답!|땡|아까워요/.test(ph.text) && ph.gain === 0, ph.mine);
+    }
+    if (turn === 0) {
       await sleep(300);
       check('그리는 중에는 썰매를 끔(TV·그리는 사람·맞히는 사람 휴대폰)', !(await sledShown(host)) && !(await sledShown(drawer.page)) && !(await sledShown(guessers[0].page)));
+      check('그리는 사람 휴대폰에는 제출한 사람 수', (await drawer.page.locator('[data-bind="nsent"]').textContent()).includes('제출 1/3명'));
       await shot(host, '03-tv-draw-drawing');
       await shot(drawer.page, '03-phone-draw-pad');
       await shot(guessers[0].page, '03-phone-draw-guess');
@@ -709,24 +784,91 @@ try {
       await guessers[2].page.waitForSelector('#guessInput', { timeout: 30000 });
       check('참가자 새로고침 → 이름·취향·밸런스 답을 다시 묻지 않고 바로 이어서', (await guessers[2].page.locator('.balq, #tasteForm, #nameForm').count()) === 0);
     }
-    await guess(guessers[0], word.replace(/ /g, '')); // 띄어쓰기를 빼도 정답
-    await guessers[0].page.waitForSelector('.gain');
+    // 답 바꾸기: 정답으로 바꿔도 공개 전에는 "정답!"이 뜨지 않는다. 마지막으로 낸 답이 그 사람 답.
+    await guess(guessers[0], plain);
+    await answerIs(guessers[0], plain);
     await guess(guessers[1], word);
-    await guessers[1].page.waitForSelector('.gain');
-    if (turn % 2 === 0) { await sleep(300); await next(); } // 한 명은 못 맞힘 → 방장이 마감
-    else await guess(guessers[2], word);
+    await sentCount(2);
+    const third = turn % 2 === 1 ? word : turn === 2 ? '루돌프의 빨간 코' : null; // 1·3번째: 정답, 3번째 그림: 틀린 답, 1번째 그림: 답을 못 냄
+    if (third) { await guess(guessers[2], third); await sentCount(3); }
+    await guessers[0].page.waitForFunction((w) => { const b = document.querySelector('.sent-card b'); return !!b && b.textContent === w; }, plain);
+    {
+      const tv = await tvDraw();
+      const ph = await phoneSees(guessers[0].page);
+      const g2 = await G();
+      check(`그림 ${turn + 1}: 정답을 내도 공개 전에는 "정답!"·점수 없음(휴대폰·TV·점수판)`, ph.gain === 0 && !/정답!/.test(ph.text) && ph.text.includes('제출 완료') && !tv.text.includes(word) && !tv.text.includes(plain) && !tv.text.includes('✅') && (await scores()) === scoreBefore && Object.keys(g2.gains).length === 0 && Object.keys(g2.draw.turn.guessed).length === 0, ph.mine);
+      check(`그림 ${turn + 1}: 마지막으로 낸 답이 그 사람 답`, g2.draw.turn.answers[ids[guessers[0].name]].text === plain && ph.mine === plain);
+      if (third) {
+        await sleep(1600);
+        check(`그림 ${turn + 1}: 모두 답을 내도 저절로 끝나지 않음("모두 냈어요", 방장이 마감)`, (await G()).phase === 'drawing' && (await tvDraw()).count.includes('3/3명 · 모두 냈어요'));
+      }
+    }
+
+    // 그리기 끝(방장 '그만 그리기'): 답은 아직 가려 둔다
+    await next();
+    await waitPhase('closed', 'draw');
+    await guessers[0].page.waitForFunction(() => document.querySelector('#app h1') && document.querySelector('#app h1').textContent.includes('그리기 끝'));
+    await drawer.page.waitForFunction(() => document.querySelector('#app h1') && document.querySelector('#app h1').textContent.includes('그리기 끝'));
+    const nSent = third ? 3 : 2;
+    {
+      const tv = await tvDraw();
+      const ph = await phoneSees(guessers[0].page);
+      check(`그림 ${turn + 1}: 그리기 끝 → 공개 버튼 두 개("① 답 공개"만 켜짐), 답은 아직 가림`, tv.btns.length === 2 && tv.btns[0].text === '① 답 공개' && !tv.btns[0].off && tv.btns[1].text === '② 정답 공개' && tv.btns[1].off && tv.next === '답 공개 ▶' && tv.banner.includes(`답 제출 ${nSent}/3명`) && !tv.text.includes(word) && !tv.text.includes(plain) && tv.answer === null && (await G()).deadline === null, JSON.stringify(tv.btns));
+      check(`그림 ${turn + 1}: 휴대폰 "그리기 끝!" + 내가 낸 답만(맞았는지 모름)`, ph.h1.includes('그리기 끝') && ph.text.includes(plain) && !/정답!/.test(ph.text) && ph.gain === 0 && ph.rows.length === 0 && (await drawer.page.locator('#pad').count()) === 0);
+      if (turn === 0) {
+        check('답을 못 낸 사람 휴대폰: "답을 내지 못했어요"', (await phoneSees(guessers[2].page)).text.includes('답을 내지 못했어요'));
+        await shot(host, '03-tv-draw-closed');
+        await shot(guessers[0].page, '03-phone-draw-closed');
+      }
+    }
+
+    // ① 답 공개: 버튼(1·3번째 그림) 또는 스페이스바(2·4번째 그림)
+    await sleep(450);
+    if (turn % 2 === 0) await host.click('#dvAnsBtn'); else await host.keyboard.press('Space');
+    await waitPhase('answers', 'draw');
+    await guessers[1].page.waitForSelector('.ans-row');
+    {
+      const tv = await tvDraw();
+      const ph = await phoneSees(guessers[1].page);
+      const g2 = await G();
+      const want = { [guessers[0].name]: plain, [guessers[1].name]: word, [guessers[2].name]: third || '답 없음' };
+      check(`그림 ${turn + 1}: "답 공개" → 모두가 적은 답이 TV에(맞았는지 표시 없음, 정답은 아직)`, tv.rows.length === 3 && tv.rows.every((r) => r.text === want[r.name] && !r.em && !r.cls.includes('ok')) && !tv.text.includes('✅') && tv.answer === null && !tv.banner.includes('맞힌 사람') && tv.banner.includes('정답은 무엇일까요') && tv.label.startsWith('제시어'), JSON.stringify(tv.rows));
+      check(`그림 ${turn + 1}: 답 공개 때는 아직 점수 없음, "② 정답 공개" 버튼이 켜짐`, (await scores()) === scoreBefore && Object.keys(g2.gains).length === 0 && Object.keys(g2.draw.turn.guessed).length === 0 && tv.btns[0].off && tv.btns[1].text === '② 정답 공개' && !tv.btns[1].off && tv.next === '정답 공개 ▶' && (await host.locator('#scoreboard .mk.gain').count()) === 0);
+      check(`그림 ${turn + 1}: 휴대폰도 모두의 답만(맞았는지·점수 없음)`, ph.h1.includes('모두의 답') && ph.rows.length === 3 && ph.rows.every((r) => r.text === want[r.name] && !r.ok && !r.mark) && ph.rows.filter((r) => r.me).length === 1 && ph.rows.find((r) => r.me).name === guessers[1].name && ph.gain === 0 && !/정답!/.test(ph.text), JSON.stringify(ph.rows));
+      if (turn === 0) {
+        await shot(host, '03-tv-draw-answers');
+        await shot(guessers[1].page, '03-phone-draw-answers');
+      }
+    }
+
+    // ② 정답 공개: 이때 맞힌 사람 표시와 점수 반영
+    await sleep(450);
+    if (turn % 2 === 0) await host.click('#dvWordBtn'); else await host.keyboard.press('Space');
     await waitPhase('reveal', 'draw');
     g = await G();
     const t = g.draw.turn;
     const nCorrect = turn % 2 === 0 ? 2 : 3;
     const pts = Object.values(t.guessed).map((x) => x.pts);
-    check(`그림 ${turn + 1}: 맞힌 사람 ${nCorrect}/3, 점수 50~150, 그린 사람 ${Math.round((150 * nCorrect) / 3)}점`, t.correct === nCorrect && t.total === 3 && pts.every((x) => x >= 50 && x <= 150) && t.drawerPts === Math.round((150 * nCorrect) / 3), pts.join(','));
+    check(`그림 ${turn + 1}: "정답 공개" 때 점수 반영 — 맞힌 사람 ${nCorrect}/3, 점수 50~150, 그린 사람 ${Math.round((150 * nCorrect) / 3)}점`, t.correct === nCorrect && t.total === 3 && pts.length === nCorrect && pts.every((x) => x >= 50 && x <= 150) && t.drawerPts === Math.round((150 * nCorrect) / 3) && (await scores()) !== scoreBefore, pts.join(','));
     for (const ph of phones) expected[ph.name] += g.gains[ids[ph.name]] || 0;
+    await guessers[0].page.waitForSelector('.gain');
+    {
+      const tv = await tvDraw();
+      const ok = tv.rows.filter((r) => r.cls === 'ok');
+      check(`그림 ${turn + 1}: TV에 정답 크게 + 맞힌 사람 ✅ +점수, 점수판 갱신`, tv.answer === word && tv.banner.includes(word) && tv.label === '정답' && ok.length === nCorrect && ok.every((r) => r.em === `✅ +${t.guessed[ids[r.name]].pts}`) && (await host.locator('#scoreboard .mk.gain').count()) === nCorrect + 1 && tv.next === (turn < 3 ? '다음 그림 ▶' : '다음 ▶'), JSON.stringify(tv.rows));
+      const ph = await phoneSees(guessers[0].page);
+      check(`그림 ${turn + 1}: 휴대폰은 이때 처음 "정답!" + 점수`, ph.h1 === '정답!' && ph.gain === 1 && ph.text.includes(`+${t.guessed[ids[guessers[0].name]].pts}점`) && ph.text.includes(word) && ph.rows.filter((r) => r.ok).length === nCorrect);
+      if (turn % 2 === 0) {
+        const ph2 = await phoneSees(guessers[2].page);
+        check(`그림 ${turn + 1}: 못 맞힌 사람 휴대폰은 점수 없이 "${third ? '아쉬워요!' : '답을 내지 못했어요'}"`, ph2.h1 === (third ? '아쉬워요!' : '답을 내지 못했어요') && ph2.gain === 0 && ph2.text.includes(word));
+      }
+    }
     if (turn === 0) {
       await drawer.page.waitForSelector('.gain');
       await sleep(400);
       await shot(host, '03-tv-draw-reveal');
       await shot(drawer.page, '03-phone-draw-reveal');
+      await shot(guessers[0].page, '03-phone-draw-correct');
     }
     await next();
   }
@@ -810,9 +952,34 @@ try {
   await host.click('[data-act="lobby"]');
   await waitPhase('lobby');
   check('게임 고르기 → 로비(설정·질문 편집용), 참가자·답 유지', (await G()).players.length === 5 && (await host.locator('.slot.ready').count()) === 5 && (await host.locator('#startBtn').textContent()).includes('게임 고르기로'));
+  // 로비에서 게임 고르기를 거치지 않고 바로 원하는 게임으로
+  await host.click('#startDrawBtn');
+  await waitPhase('intro', 'draw');
+  check('로비 "캐치마인드 시작" → 게임 고르기 없이 캐치마인드 안내로(GAME 5)', (await host.locator('.intro h1').textContent()) === '크리스마스 캐치마인드' && (await host.locator('.intro-no').textContent()) === 'GAME 5' && (await G()).played === true);
+  await phones[0].page.waitForSelector('.stage-no');
+  await shot(host, '03-tv-draw-intro-direct');
+  await next();
+  await waitPhase('pick', 'draw');
+  check('안내에서 "시작" → 바로 첫 그림(5명)', (await G()).draw.order.length === 5 && (await host.locator('#dvTurn').textContent()) === '그림 1/5');
+  await host.click('[data-act="skip"]');
+  await waitPhase('menu');
+  check('게임에서 나오면 "게임 고르기"로', (await host.locator('.game-card').count()) === 2);
+  await host.click('[data-act="lobby"]');
+  await waitPhase('lobby');
+  await host.click('#startBalBtn');
+  await waitPhase('intro', 'balance');
+  check('로비 "밸런스 게임 시작" → 밸런스 게임 안내로(GAME 6)', (await host.locator('.intro h1').textContent()) === '밸런스 게임' && (await host.locator('.intro-no').textContent()) === 'GAME 6');
+  await next();
+  await waitPhase('show', 'balance');
+  check('밸런스 게임은 안 한 질문부터 이어서(Q 5/12)', (await host.locator('#dynView .q-no').textContent()) === 'Q 5/12');
+  await host.click('[data-act="skip"]');
+  await waitPhase('menu');
+  await host.click('[data-act="lobby"]');
+  await waitPhase('lobby');
   await sleep(450); // 연타 방지 시간만큼 쉬었다가
   await host.click('#startBtn');
   await waitPhase('menu');
+  check('로비 "게임 고르기로" 버튼 → 게임 고르기 화면', (await host.locator('.game-card').count()) === 2);
 
   // ───────── 5. 끝내기 ─────────
   step('5. 끝내기(시상·순위 없이 마무리 인사)');

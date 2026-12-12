@@ -28,7 +28,7 @@ body.tv {
 #sky { flex: 1; align-self: stretch; min-width: 0; position: relative; }
 #sky #santa { --sw: 11.5rem; --cycle: 30s; }
 /* 문제·그림 화면에서는 썰매를 끈다 */
-body[data-phase='show'] #santa, body[data-phase='vote'] #santa, body[data-phase='reveal'] #santa, body[data-phase='pick'] #santa, body[data-phase='drawing'] #santa { display: none; }
+body[data-phase='show'] #santa, body[data-phase='vote'] #santa, body[data-phase='reveal'] #santa, body[data-phase='pick'] #santa, body[data-phase='drawing'] #santa, body[data-phase='closed'] #santa, body[data-phase='answers'] #santa { display: none; }
 #timer { min-width: 4.4rem; height: 3.2rem; padding: 0 0.8rem; border-radius: 999px; background: var(--ivory); color: var(--walnut-dark); display: grid; place-items: center; font-family: var(--font-title); font-size: 2.2rem; }
 #timer.hurry { background: var(--terra); color: #fff; animation: pulse 1s infinite; }
 #timerbar { height: 0.4rem; flex: none; background: var(--ivory-3); }
@@ -114,6 +114,11 @@ body.xmas .lobby-title::before { content: '🎄 '; }
 .lobby-actions { display: flex; align-items: center; gap: 0.8rem; margin-top: auto; }
 .btn-xl { font-size: 2rem; padding: 0.55em 1.6em; }
 .lobby-actions .btn-ghost { font-size: 0.95rem; }
+/* 크리스마스 모드: 게임마다 시작 버튼(윗줄 두 개) + 아랫줄에 게임 고르기·리셋·새 방·전체 화면 */
+.la-break { display: none; }
+#lobbyView.split .lobby-actions { flex-wrap: wrap; gap: 0.55rem 0.8rem; }
+#lobbyView.split .la-break { display: block; flex-basis: 100%; height: 0; }
+.btn-game { flex: 1 1 0; min-width: 0; font-size: 1.7rem; padding: 0.5em 0.6em; white-space: nowrap; }
 .start-note { font-size: 1rem; color: var(--walnut-soft); min-height: 1.5em; }
 
 /* ── 단계 안내 ── */
@@ -223,6 +228,13 @@ body.xmas .lobby-title::before { content: '🎄 '; }
 .ov-emoji { font-size: 6rem; animation: pulse 1.6s infinite; }
 .dv-banner { position: absolute; left: 1rem; right: 1rem; bottom: 1rem; background: var(--walnut); color: var(--ivory); border-radius: 1rem; padding: 0.5rem 1.2rem; font-size: 1.3rem; display: flex; flex-wrap: wrap; justify-content: center; align-items: baseline; gap: 0.1rem 1.4rem; animation: rise-in 0.3s ease; }
 .dv-banner span { white-space: nowrap; }
+/* 그리기 끝 → ① 답 공개 → ② 정답 공개 (버튼 두 개를 순서대로) */
+.dv-banner.steps { align-items: center; gap: 0.5rem 0.7rem; padding: 0.6rem 0.8rem; }
+.dv-banner.steps .dv-step-note { flex-basis: 100%; text-align: center; font-size: 1.25rem; }
+.dv-banner.steps .btn { flex: 1 1 0; font-size: 1.35rem; padding: 0.45em 0.4em; white-space: nowrap; background: rgba(255, 255, 255, 0.14); color: var(--ivory); box-shadow: none; }
+.dv-banner.steps .btn.btn-primary { background: var(--terra); color: #fff; box-shadow: 0 0.25rem 0 var(--terra-dark); }
+.dv-banner.steps .btn:disabled { opacity: 0.55; }
+.dv-banner.steps .btn.done { opacity: 0.8; }
 .dv-banner b { font-family: var(--font-title); font-weight: 400; font-size: 1.3em; color: #ffd9a8; }
 .dv-banner em { color: #ffd9a8; }
 .dv-side { flex: 1; min-width: 0; max-width: 24rem; display: flex; flex-direction: column; gap: 0.9rem; }
@@ -237,13 +249,32 @@ body.xmas .lobby-title::before { content: '🎄 '; }
 .dv-hint i { font-style: normal; width: 1.25em; height: 1.35em; display: grid; place-items: center; background: var(--ivory-2); border-radius: 0.25em; color: var(--walnut); }
 .dv-hint i.sp { background: transparent; width: 0.5em; }
 .dv-hint .answer { color: var(--terra); font-size: 1.2em; padding: 0.15em 0; word-break: keep-all; line-height: 1.2; }
-.dv-feed { flex: 1; min-height: 0; overflow: hidden; display: flex; flex-direction: column; justify-content: flex-end; gap: 0.45rem; -webkit-mask-image: linear-gradient(to bottom, transparent, #000 28%); mask-image: linear-gradient(to bottom, transparent, #000 28%); }
-.fi { align-self: flex-start; max-width: 100%; background: var(--paper); border-radius: 1rem 1rem 1rem 0.2rem; padding: 0.45rem 0.9rem; font-size: 1.35rem; animation: rise-in 0.3s ease; word-break: break-all; }
-.fi b { color: var(--walnut); margin-right: 0.3em; }
+/* 맞히는 사람 목록: 그리는 동안에는 제출 여부만, '답 공개' 뒤에 적은 답, '정답 공개' 뒤에 맞힌 사람 표시 */
+.dv-feed { flex: 1; min-height: 0; overflow: hidden; display: flex; flex-direction: column; gap: 0.5rem; }
+.dv-count { font-size: 1.25rem; color: var(--walnut); font-weight: 700; white-space: nowrap; }
+.dv-count b { font-family: var(--font-title); font-weight: 400; font-size: 1.3em; color: var(--terra); }
+.dv-list { display: grid; grid-template-columns: 1fr; gap: 0.4rem; min-height: 0; align-content: start; }
+.dv-list.many { grid-template-columns: 1fr 1fr; }
+.fi { min-width: 0; background: var(--paper); border-radius: 0.9rem; padding: 0.4rem 0.9rem; font-size: 1.3rem; line-height: 1.25; display: flex; align-items: baseline; gap: 0.5rem; }
+.fi b { color: var(--walnut); flex: none; white-space: nowrap; }
+.fi span { flex: 1; min-width: 0; text-align: right; overflow-wrap: anywhere; }
+.fi em { font-style: normal; font-family: var(--font-title); flex: none; white-space: nowrap; }
+.fi.wait { background: transparent; box-shadow: inset 0 0 0 2px var(--ivory-2); }
+.fi.wait span { color: var(--walnut-soft); font-size: 0.85em; }
+.fi.sent span { color: var(--green); font-weight: 700; font-size: 0.9em; }
+.fi.shown, .fi.ok, .fi.no { animation: rise-in 0.3s ease; }
+.fi.shown span, .fi.ok span, .fi.no span { font-family: var(--font-title); font-size: 1.1em; color: var(--walnut-dark); }
 .fi.ok { background: var(--green); color: #fff; }
-.fi.ok b { color: #fff; }
-.fi.ok em { font-style: normal; font-family: var(--font-title); }
-.fi.close { background: var(--terra-soft); }
+.fi.ok b, .fi.ok span { color: #fff; }
+.fi.no { opacity: 0.7; }
+.fi.no.close { opacity: 1; background: var(--terra-soft); }
+.dv-list.few { gap: 0.55rem; }
+.dv-list.few .fi { font-size: 1.6rem; padding: 0.55rem 1.1rem; }
+/* 6명 넘게 맞히면 두 줄로: 이름 위, 답 아래 */
+.dv-list.many .fi { flex-direction: column; align-items: stretch; gap: 0; padding: 0.3rem 0.7rem; font-size: 1.05rem; position: relative; }
+.dv-list.many .fi b { font-size: 0.85em; overflow: hidden; text-overflow: ellipsis; }
+.dv-list.many .fi span { text-align: left; }
+.dv-list.many .fi em { position: absolute; right: 0.6rem; top: 0.3rem; font-size: 0.85em; }
 
 .end-actions { display: flex; justify-content: center; gap: 0.8rem; font-size: 1.1rem; flex: none; }
 

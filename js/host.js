@@ -2,6 +2,9 @@
 // 이 페이지가 PeerJS 호스트가 되어 게임 전체를 진행한다. 서버는 없다.
 // 모드 두 가지: 'xmas' 크리스마스 파티(밸런스 게임·캐치마인드, 기본값) / 'full' 전체 게임쇼(TMI·진실거짓 포함)
 // 흐름: 로비(입장: 이름 → 취향 3개 → 밸런스 질문 전부) → 게임 고르기 → 고른 게임 → 게임 고르기 → … → 끝내기
+//       크리스마스 모드는 로비에서 '밸런스 게임 시작' · '캐치마인드 시작'으로 게임에 바로 들어갈 수 있다.
+//       캐치마인드 한 차례: 제시어 고르기(pick) → 그리기(drawing, 답은 가려 둠) → 그리기 끝(closed)
+//                          → 답 공개(answers) → 정답 공개(reveal, 이때 점수 반영) → 다음 그림
 //       로비·게임 고르기에서 "참가자 취향 보기" 화면(TV 공유용)을 열 수 있다.
 // 이 파일은 관리자 비밀번호를 통과한 뒤에 gate.js가 불러온다.
 import {
@@ -46,11 +49,13 @@ const META = {
   },
   draw: {
     short: '캐치마인드', title: '캐치마인드', emoji: '🖌️', tag: '한 명이 그리고 나머지가 맞혀요',
-    desc: ['그리는 사람 휴대폰에만 제시어가 보여요.', '나머지는 TV 그림을 보고 휴대폰에 정답 입력!', '빨리 맞힐수록 높은 점수 (50~150점), 그린 사람도 점수'],
+    desc: ['그리는 사람 휴대폰에만 제시어가 보여요.', '나머지는 TV 그림을 보고 휴대폰에 답을 적어요. 답은 바꿀 수 있어요.', '모두의 답과 정답은 마지막에 한꺼번에 공개! 빨리 맞힐수록 높은 점수 (50~150점)'],
   },
 };
 const VOTE_SEC = { tmi: 20, lie: 30 };
 const PICK_SEC = 15;
+const HINT_AT_SEC = 15; // 그리기 시간이 이만큼 남으면 초성 힌트를 보여 준다
+const DRAW_PHASES = ['pick', 'drawing', 'closed', 'answers', 'reveal']; // 캐치마인드 화면을 쓰는 단계
 const PTS = { tmi: 100, lie: 100, fool: 50, guessMin: 50, guessMax: 150, drawer: 150 };
 // 크리스마스 파티 모드에서만 바뀌는 안내 문구
 const META_XMAS = {
@@ -61,7 +66,7 @@ const SETTINGS = [
   { k: 'tmiPer', label: 'TMI 문제', opts: [[1, '1인당 1개'], [2, '1인당 2개']], only: 'full' },
   { k: 'drawSec', label: '그림 시간', opts: [[60, '60초'], [80, '80초'], [100, '100초']] },
   { k: 'laps', label: '그림 바퀴', opts: [[1, '1바퀴'], [2, '2바퀴']] },
-  { k: 'hint', label: '초성 힌트', opts: [[true, '켜기'], [false, '끄기']] },
+  { k: 'hint', label: '초성 힌트', opts: [[true, `${HINT_AT_SEC}초 남으면`], [false, '끄기']] },
   { k: 'work', label: '회사 얘기 카운터', opts: [[false, '숨김'], [true, '켜기']] },
 ];
 
@@ -292,7 +297,6 @@ function dropConn(conn) {
   if (G.phase === 'lobby' && !G.played && untouched(p)) removePlayer(p);
   sync();
   maybeAllVoted();
-  maybeAllGuessed();
 }
 
 /** 이름만 넣고 아직 아무것도 적지 않은 사람 */
@@ -329,6 +333,7 @@ function resetAll() {
   G = Object.assign(freshState(G.code), { settings: G.settings, nextId: G.nextId });
   board.clear();
   $('#dvFeed').innerHTML = '';
+  $('#dvFeed').dataset.html = '';
   $('#editor').hidden = true;
   lastTickSec = null;
   sfx.start();
@@ -445,6 +450,15 @@ function startShow() {
   G.played = true;
   $('#editor').hidden = true;
   gotoMenu();
+}
+
+/** 로비의 '밸런스 게임 시작' · '캐치마인드 시작': 게임 고르기를 거치지 않고 그 게임 안내 화면으로 간다. */
+function startGame(stage) {
+  if (G.phase !== 'lobby' || connected().length < 2 || !stages().includes(stage) || !gameInfo(stage).ok) return;
+  G.played = true;
+  $('#editor').hidden = true;
+  G.round = (G.round || 0) + 1;
+  gotoIntro(stage);
 }
 
 /** 게임 고르기 화면. 게임 하나가 끝날 때마다 여기로 돌아온다. */
@@ -676,13 +690,18 @@ function startPick(p) {
   const words = wordPool();
   let pool = words.filter((w) => !G.usedWords.includes(w));
   if (pool.length < 3) { G.usedWords = []; pool = words; }
-  G.draw.turn = { drawer: p.id, choices: shuffle(pool).slice(0, 3), word: null, startedAt: 0, guessed: {}, hintOn: false };
+  // answers: 맞히는 사람이 마지막으로 낸 답(그리는 동안에는 아무에게도 보여 주지 않는다). guessed: 정답 공개 때 채운다.
+  G.draw.turn = { drawer: p.id, choices: shuffle(pool).slice(0, 3), word: null, startedAt: 0, answers: {}, guessed: {}, hintOn: false };
   G.phase = 'pick';
   G.gains = {};
   setDeadline(PICK_SEC);
   board.clear();
-  $('#dvFeed').innerHTML = '';
   sync();
+}
+
+/** 이번 그림을 맞히는 사람들(그리는 사람 빼고, 지금 연결돼 있거나 답을 낸 사람) */
+function turnGuessers(t) {
+  return G.players.filter((p) => p.id !== t.drawer && ((p.connected && ready(p)) || t.answers[p.id]));
 }
 
 function chooseWord(i) {
@@ -711,47 +730,61 @@ function onStroke(p, m) {
   board.add(Number(m.id) || 0, c, w, pts);
 }
 
+/**
+ * 답 제출. 맞았는지는 여기서 따지지 않고(TV·휴대폰 어디에도 알리지 않는다) 마지막으로 낸 답만 적어 둔다.
+ * 그리기가 끝나기 전까지는 몇 번이든 바꿀 수 있다. frac = 그 답을 낸 때 남아 있던 시간 비율(점수 계산용).
+ */
 function onGuess(p, m) {
   if (G.phase !== 'drawing') return;
   const t = G.draw.turn;
-  if (t.drawer === p.id || t.guessed[p.id]) return;
+  if (t.drawer === p.id || !ready(p)) return;
   const text = cleanText(m.text, 24);
   if (!text) return;
-  const g = normalize(text);
-  const ans = normalize(t.word);
-  if (g === ans) {
-    const frac = Math.min(1, Math.max(0, (G.deadline - Date.now()) / G.totalMs));
-    const pts = Math.round(PTS.guessMin + (PTS.guessMax - PTS.guessMin) * frac);
-    t.guessed[p.id] = { pts, ms: Date.now() - t.startedAt };
-    gain(p.id, pts);
-    send(p, { t: 'result', ok: true, pts });
-    pushFeed(`✅ <b>${esc(p.name)}</b> 정답! <em>+${pts}</em>`, 'ok');
-    sfx.ok();
-    sync();
-    maybeAllGuessed();
-    return;
-  }
-  // 거의 맞힌 답은 TV에 그대로 보이면 정답이 새니까 가린다.
-  const close = g.length >= 2 && ans.length >= 2 && (editDistance(g, ans) <= 1 || g.includes(ans) || (ans.includes(g) && ans.length - g.length <= 1));
-  send(p, { t: 'result', ok: false, close, text });
-  pushFeed(close ? `<b>${esc(p.name)}</b> 아까워요! 🤏` : `<b>${esc(p.name)}</b> ${esc(text)}`, close ? 'close' : '');
+  const prev = t.answers[p.id];
+  if (prev && normalize(prev.text) === normalize(text)) { prev.text = text; return sync(); } // 같은 답을 다시 내면 처음 낸 시간을 그대로 둔다
+  const frac = Math.min(1, Math.max(0, (G.deadline - Date.now()) / G.totalMs));
+  t.answers[p.id] = { text, frac };
+  if (!prev) sfx.join();
+  sync();
 }
 
-function maybeAllGuessed() {
-  if (G.phase !== 'drawing') return;
-  const t = G.draw.turn;
-  const guessers = connected().filter((p) => ready(p) && p.id !== t.drawer);
-  if (guessers.length && guessers.every((p) => t.guessed[p.id])) {
-    clearTimeout(closeTimer);
-    closeTimer = setTimeout(() => { if (G.phase === 'drawing' && G.draw.turn === t) endTurn(); }, 1200);
-  }
-}
-
+/** 그리기 끝(시간이 다 됐거나 방장이 '그만 그리기'). 답은 아직 가려 둔다. */
 function endTurn() {
   clearTimeout(closeTimer);
   if (G.phase !== 'drawing') return;
+  G.phase = 'closed';
+  G.deadline = null;
+  sfx.start();
+  sync();
+}
+
+/** '답 공개': 참가자들이 적은 답을 한꺼번에 보여 준다. 맞았는지는 아직 표시하지 않는다. */
+function showAnswers() {
+  if (G.stage !== 'draw' || G.phase !== 'closed') return;
+  G.phase = 'answers';
+  sfx.start();
+  sync();
+}
+
+/** '정답 공개': 제시어를 보여 주고, 이때 맞힌 사람을 가려 점수를 준다. */
+function revealWord() {
+  if (G.stage !== 'draw' || G.phase !== 'answers') return;
   const t = G.draw.turn;
-  const guessers = G.players.filter((p) => p.id !== t.drawer && ((p.connected && ready(p)) || t.guessed[p.id]));
+  const ans = normalize(t.word);
+  const guessers = turnGuessers(t);
+  t.guessed = {};
+  for (const p of guessers) {
+    const a = t.answers[p.id];
+    if (!a) continue;
+    const g = normalize(a.text);
+    if (g === ans) {
+      const pts = Math.round(PTS.guessMin + (PTS.guessMax - PTS.guessMin) * a.frac);
+      t.guessed[p.id] = { pts };
+      gain(p.id, pts);
+    } else {
+      a.close = g.length >= 2 && ans.length >= 2 && (editDistance(g, ans) <= 1 || g.includes(ans) || (ans.includes(g) && ans.length - g.length <= 1));
+    }
+  }
   const correct = guessers.filter((p) => t.guessed[p.id]).length;
   t.drawerPts = guessers.length ? Math.round((PTS.drawer * correct) / guessers.length) : 0;
   t.correct = correct;
@@ -759,8 +792,7 @@ function endTurn() {
   gain(t.drawer, t.drawerPts);
   G.draw.results.push({ pid: t.drawer, word: t.word, correct, total: guessers.length });
   G.phase = 'reveal';
-  G.deadline = null;
-  sfx.reveal();
+  if (correct) sfx.ok(); else sfx.reveal();
   sync();
 }
 
@@ -902,6 +934,8 @@ function hostNext() {
     case 'vote': closeVote(); break;
     case 'pick': chooseWord(Math.floor(Math.random() * 3)); break;
     case 'drawing': endTurn(); break;
+    case 'closed': showAnswers(); break;
+    case 'answers': revealWord(); break;
     case 'reveal': nextItem(); break;
     case 'resume': continueResume(); break;
     default: break;
@@ -930,18 +964,34 @@ function itemFor(p) {
     const shown = new Set(G.tasteShown);
     return { cards: tasteOrder().map((x, i) => ({ label: cardLabel(i), tastes: x.tastes || null, name: shown.has(x.id) ? x.name : null, me: x.id === p.id })) };
   }
-  if (st === 'draw' && G.draw && G.draw.turn && ['pick', 'drawing', 'reveal'].includes(ph)) {
+  if (st === 'draw' && G.draw && G.draw.turn && DRAW_PHASES.includes(ph)) {
     const t = G.draw.turn;
     const isDrawer = t.drawer === p.id;
     const q = { n: turnNo(), total: turnTotal(), drawer: name(t.drawer), isDrawer };
-    if (ph === 'pick' && isDrawer) q.choices = t.choices;
+    if (ph === 'pick') {
+      if (isDrawer) q.choices = t.choices;
+      return q;
+    }
+    // 정답 공개 전에는 맞았는지·남의 답이 무엇인지 휴대폰에 보내지 않는다(내 답과 제출한 사람 수만).
+    const list = turnGuessers(t);
+    q.mine = t.answers[p.id] ? t.answers[p.id].text : null;
+    q.nSent = list.filter((x) => t.answers[x.id]).length;
+    q.nGuessers = list.length;
     if (ph === 'drawing') {
       q.hint = hintText(t);
       q.hintOn = t.hintOn;
-      q.guessed = !!t.guessed[p.id];
-      q.nCorrect = Object.keys(t.guessed).length;
-      if (isDrawer) q.word = t.word;
-      if (t.guessed[p.id]) q.gained = t.guessed[p.id].pts;
+    }
+    if (isDrawer && ph !== 'reveal') q.word = t.word;
+    if (ph === 'answers' || ph === 'reveal') {
+      q.answers = list.map((x) => {
+        const a = t.answers[x.id];
+        const o = { name: x.name, text: a ? a.text : null, me: x.id === p.id };
+        if (ph === 'reveal') {
+          o.ok = !!t.guessed[x.id];
+          if (o.ok) o.pts = t.guessed[x.id].pts;
+        }
+        return o;
+      });
     }
     if (ph === 'reveal') {
       q.word = t.word;
@@ -1113,7 +1163,19 @@ function renderLobby() {
         <button id="editWordsBtn" class="edit-btn ${customW ? 'custom' : ''}" data-act="ed-open" data-v="words">✏️ 캐치마인드 제시어 <small>${wordPool().length}개 · ${customW ? '직접 고침' : '기본'}</small></button></span></div>`;
   const on = connected();
   const busy = on.filter((p) => !ready(p)).length;
-  $('#startBtn').textContent = G.played ? '게임 고르기로 ▶' : isXmas() ? '파티 게임 시작 ▶' : '게임쇼 시작 ▶';
+  // 크리스마스 모드: 게임마다 시작 버튼을 따로 둔다(게임 고르기 화면은 작은 버튼으로). 전체 모드는 '게임쇼 시작' 하나.
+  const split = isXmas();
+  $('#lobbyView').classList.toggle('split', split);
+  for (const [sel, stage] of [['#startBalBtn', 'balance'], ['#startDrawBtn', 'draw']]) {
+    const b = $(sel);
+    const info = gameInfo(stage);
+    b.hidden = !split;
+    b.disabled = on.length < 2 || !info.ok;
+    b.title = info.ok ? '' : info.note;
+    b.innerHTML = `${meta(stage).emoji} ${META[stage].title} 시작`;
+  }
+  $('#startBtn').className = split ? 'btn btn-ghost' : 'btn btn-primary btn-xl';
+  $('#startBtn').textContent = G.played ? '게임 고르기로 ▶' : split ? '게임 고르기 ▶' : '게임쇼 시작 ▶';
   $('#startBtn').disabled = on.length < 2;
   $('#startNote').textContent = on.length < 2
     ? '2명 이상 들어오면 시작할 수 있어요. (3명 이상을 추천해요)'
@@ -1135,9 +1197,10 @@ function renderScoreboard() {
       // TMI는 "아직 안 누른 사람 = 주인공"으로 들키지 않게 개인별 표시를 숨긴다.
       if (st === 'lie' && it.pid === p.id) mark = '<span class="mk star">주인공</span>';
       else if (st !== 'tmi' && it.votes[p.id] !== undefined) mark = '<span class="mk ok">✓</span>';
-    } else if (t && (ph === 'pick' || ph === 'drawing')) {
+    } else if (t && ['pick', 'drawing', 'closed', 'answers'].includes(ph)) {
+      // 그리는 동안에는 답을 냈는지만 표시한다(맞았는지는 정답 공개 때)
       if (t.drawer === p.id) mark = '<span class="mk star">🖌</span>';
-      else if (t.guessed[p.id]) mark = '<span class="mk ok">✓</span>';
+      else if (t.answers[p.id]) mark = '<span class="mk ok">✏️</span>';
     }
     if (ph === 'reveal' && G.gains[p.id]) mark = `<span class="mk gain">+${G.gains[p.id]}</span>`;
     return `<li class="${p.connected ? '' : 'off'}">
@@ -1416,33 +1479,54 @@ function renderDraw() {
   $('#dvDrawer').innerHTML = `🖌 <b>${dn}</b>님이 그려요`;
   const ov = $('#dvOverlay');
   const banner = $('#dvBanner');
-  ov.hidden = G.phase !== 'pick';
-  banner.hidden = G.phase !== 'reveal';
+  const ph = G.phase;
+  const list = turnGuessers(t);
+  const nSent = list.filter((p) => t.answers[p.id]).length;
+  ov.hidden = ph !== 'pick';
+  banner.hidden = !['closed', 'answers', 'reveal'].includes(ph);
+  banner.className = 'dv-banner' + (ph === 'reveal' ? '' : ' steps');
+  // 맞히는 사람 목록: 그리는 동안에는 제출 여부만, '답 공개' 뒤에는 적은 답, '정답 공개' 뒤에는 맞힌 사람 표시
+  const feedHead = ph === 'pick' ? ''
+    : ph === 'answers' ? '🗣️ 모두의 답'
+      : ph === 'reveal' ? `맞힌 사람 <b>${t.correct}</b>/${t.total}명`
+        : `✏️ 답 제출 <b>${nSent}</b>/${list.length}명${list.length && nSent === list.length ? ' · 모두 냈어요!' : ''}`;
+  const rows = ph === 'pick' ? '' : list.map((p) => {
+    const a = t.answers[p.id];
+    const nm = `<b>${esc(p.name)}</b>`;
+    if (ph === 'drawing' || ph === 'closed') return `<div class="fi ${a ? 'sent' : 'wait'}">${nm}<span>${a ? '✏️ 제출' : ph === 'drawing' ? '생각 중…' : '답 없음'}</span></div>`;
+    if (!a) return `<div class="fi wait">${nm}<span>답 없음</span></div>`;
+    const g = ph === 'reveal' ? t.guessed[p.id] : null;
+    const cls = ph === 'answers' ? 'shown' : g ? 'ok' : a.close ? 'no close' : 'no';
+    return `<div class="fi ${cls}">${nm}<span>${esc(a.text)}</span>${g ? `<em>✅ +${g.pts}</em>` : ph === 'reveal' && a.close ? '<em>🤏</em>' : ''}</div>`;
+  }).join('');
+  const feedHtml = feedHead ? `<div class="dv-count ${ph}">${feedHead}</div><div class="dv-list ${list.length > 5 ? 'many' : list.length <= 4 ? 'few' : ''}">${rows}</div>` : '';
+  const feed = $('#dvFeed');
+  if (feed.dataset.html !== feedHtml) { feed.dataset.html = feedHtml; feed.innerHTML = feedHtml; } // 바뀐 때만 다시 그린다
   const boxes = (text) => [...text].map((ch) => (ch === ' ' ? '<i class="sp"></i>' : `<i>${esc(ch)}</i>`)).join('');
   if (G.phase === 'pick') {
     ov.innerHTML = `<div class="ov-emoji">🤔</div><p><b>${dn}</b>님이<br>제시어를 고르는 중…</p>`;
     $('#dvHintLabel').textContent = '제시어';
     $('#dvHint').innerHTML = '<i>?</i>';
-  } else if (G.phase === 'drawing') {
+  } else if (ph !== 'reveal') {
     const len = [...t.word].filter((c) => c !== ' ').length;
     $('#dvHintLabel').textContent = `제시어 · ${len}글자${t.hintOn ? ' · 초성 힌트!' : ''}`;
     $('#dvHint').innerHTML = boxes(hintText(t));
     $('#dvHint').className = 'dv-hint ' + (len > 8 ? 'tiny' : len > 6 ? 'small' : '');
+    // 그리기가 끝나면 공개 버튼 두 개를 순서대로 누른다: ① 답 공개 → ② 정답 공개
+    if (ph !== 'drawing') {
+      const open = ph === 'answers';
+      const html = `<span class="dv-step-note">${open ? '정답은 무엇일까요? 🥁' : `⏰ 그리기 끝! 답 제출 ${nSent}/${list.length}명`}</span>
+        <button id="dvAnsBtn" class="btn ${open ? 'done' : 'btn-primary'}" data-act="show-answers" ${open ? 'disabled' : ''}>${open ? '✓ 답 공개' : '① 답 공개'}</button>
+        <button id="dvWordBtn" class="btn ${open ? 'btn-primary' : ''}" data-act="show-word" ${open ? '' : 'disabled'}>② 정답 공개</button>`;
+      if (banner.dataset.html !== html) { banner.dataset.html = html; banner.innerHTML = html; }
+    }
   } else {
     $('#dvHintLabel').textContent = '정답';
     $('#dvHint').innerHTML = `<span class="answer">${esc(t.word)}</span>`;
     $('#dvHint').className = 'dv-hint';
+    banner.dataset.html = '';
     banner.innerHTML = `<span>정답은 <b>${esc(t.word)}</b></span><span>맞힌 사람 ${t.correct}/${t.total}명</span><span>${dn} <em>+${t.drawerPts}</em></span>`;
   }
-}
-
-function pushFeed(html, cls) {
-  const feed = $('#dvFeed');
-  const el = document.createElement('div');
-  el.className = 'fi ' + (cls || '');
-  el.innerHTML = html;
-  feed.appendChild(el);
-  while (feed.children.length > 9) feed.firstChild.remove();
 }
 
 function renderWork() {
@@ -1476,7 +1560,7 @@ function render() {
   $('#brandTitle').textContent = title;
   $('#lobbyTitle').textContent = title;
   document.title = `한켠 ${title} · TV 화면`;
-  const drawMode = G.stage === 'draw' && ['pick', 'drawing', 'reveal'].includes(ph);
+  const drawMode = G.stage === 'draw' && DRAW_PHASES.includes(ph);
   $('#lobbyView').hidden = ph !== 'lobby';
   $('#drawView').hidden = !drawMode;
   $('#dynView').hidden = ph === 'lobby' || drawMode;
@@ -1485,7 +1569,11 @@ function render() {
   else renderDyn();
   renderScoreboard();
   renderWork();
-  $('#nextLabel').textContent = { intro: '시작 ▶', show: '결과 공개 ▶', vote: '지금 마감 ⏹', pick: '아무거나 고르기', drawing: '그만 그리기 ⏹', reveal: '다음 ▶', resume: '이어서 하기 ▶' }[ph] || '다음 ▶';
+  const lastDraw = drawMode && turnNo() >= turnTotal();
+  $('#nextLabel').textContent = {
+    intro: '시작 ▶', show: '결과 공개 ▶', vote: '지금 마감 ⏹', pick: '아무거나 고르기', drawing: '그만 그리기 ⏹',
+    closed: '답 공개 ▶', answers: '정답 공개 ▶', reveal: drawMode && !lastDraw ? '다음 그림 ▶' : '다음 ▶', resume: '이어서 하기 ▶',
+  }[ph] || '다음 ▶';
   $('#soundBtn').textContent = G.settings.sound ? '🔊' : '🔇';
   updateTimer();
 }
@@ -1510,7 +1598,7 @@ function tick() {
   if (!G.deadline) return;
   updateTimer();
   const rem = G.deadline - Date.now();
-  if (G.phase === 'drawing' && G.settings.hint && !G.draw.turn.hintOn && rem <= G.totalMs * 0.5) {
+  if (G.phase === 'drawing' && G.settings.hint && !G.draw.turn.hintOn && rem <= HINT_AT_SEC * 1000) {
     G.draw.turn.hintOn = true;
     sync();
   }
@@ -1532,6 +1620,9 @@ document.addEventListener('click', (e) => {
   const act = b.dataset.act;
   const id = Number(b.dataset.id);
   if (act === 'start' || act === 'next') hostNext();
+  else if (act === 'start-game') startGame(b.dataset.v);
+  else if (act === 'show-answers') showAnswers();
+  else if (act === 'show-word') revealWord();
   else if (act === 'skip') {
     if (!G.stage || G.phase === 'resume') return;
     if (G.phase === 'intro' || confirm(`"${meta(G.stage).title}"은(는) 여기까지만 하고 게임 고르기로 돌아갈까요?`)) finishStage();
@@ -1825,6 +1916,7 @@ function init() {
     G.tasteOrder = G.tasteOrder || [];
     G.tasteShown = G.tasteShown || [];
     G.epoch = G.epoch || newEpoch();
+    if (G.draw && G.draw.turn) { G.draw.turn.answers = G.draw.turn.answers || {}; G.draw.turn.guessed = G.draw.turn.guessed || {}; }
     if (G.phase === 'tastes' && !G.show) G.phase = G.played ? 'menu' : 'lobby';
     if (G.phase === 'lobby' && !G.played) G.players = G.players.filter((p) => !untouched(p));
   } else {
@@ -1839,7 +1931,7 @@ function init() {
   openPeer();
   setInterval(tick, 200);
   keepAwake();
-  window.__hankyeon = { get G() { return G; }, board, render, sync, balancePool, wordPool, tasteOrder, resetAll }; // 자동 테스트·점검용
+  window.__hankyeon = { get G() { return G; }, board, render, sync, balancePool, wordPool, tasteOrder, resetAll, tick }; // 자동 테스트·점검용
 }
 
 init();

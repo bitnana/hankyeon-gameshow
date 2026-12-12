@@ -88,7 +88,7 @@ let editing = false;
 let tasteEditing = false; // 대기 화면에서 "내 취향 고치기"를 누른 상태
 let pad = null;
 let pendingStrokes = null;
-const local = { item: '', acted: false, log: [], clearArmed: 0 };
+const local = { item: '', acted: false, clearArmed: 0 };
 // 입장할 때 고르는 밸런스 답
 let balLocal = {}; // 질문 → 'a'|'b' (누르자마자 화면에 반영하고, 방장에게도 보낸다)
 let balPending = {}; // 방장 확인을 기다리는 답
@@ -196,16 +196,6 @@ function onData(m) {
       lastPing = Date.now();
       send({ t: 'pong' });
       break;
-    case 'result':
-      if (m.ok) {
-        if (navigator.vibrate) navigator.vibrate([60, 40, 120]);
-      } else {
-        local.log.unshift({ text: m.text, close: !!m.close });
-        local.log = local.log.slice(0, 6);
-        if (navigator.vibrate) navigator.vibrate(40);
-        update();
-      }
-      break;
     case 'strokes':
       if (pad) pad.board.load(m.list);
       else pendingStrokes = m.list;
@@ -266,7 +256,6 @@ function afterState() {
   if (local.item !== turnKey) {
     local.item = turnKey;
     local.acted = false;
-    local.log = [];
   }
 }
 
@@ -582,13 +571,45 @@ function viewReveal() {
           : '<div class="big-emoji">🙈</div><h1>속았다!</h1>';
     return `<div class="center">${qno('진실·거짓')}${body}${lieText}${tv}</div>`;
   }
-  // 캐치마인드
+  // 캐치마인드: 정답 공개(이때 처음으로 맞았는지 알려 준다)
   const body = q.isDrawer
     ? `<div class="big-emoji">🖌️</div><h1>${q.nTotal}명 중 ${q.nCorrect}명이 맞혔어요</h1>${gainBadge(q.gained)}`
     : q.guessed
       ? `<div class="big-emoji">🎉</div><h1>정답!</h1>${gainBadge(q.gained)}`
-      : '<div class="big-emoji">😵</div><h1>아쉬워요!</h1>';
-  return `<div class="center">${qno('그림')}${body}<div class="card"><div class="card-label">정답</div><div class="tmi-a">${esc(q.word)}</div></div>${tv}</div>`;
+      : q.mine
+        ? '<div class="big-emoji">😵</div><h1>아쉬워요!</h1>'
+        : '<div class="big-emoji">⏰</div><h1>답을 내지 못했어요</h1>';
+  return `<div class="center">${qno('그림')}${body}<div class="card"><div class="card-label">정답</div><div class="tmi-a">${esc(q.word)}</div></div>${answerList(q, true)}${tv}</div>`;
+}
+
+/** 모두가 적은 답. marks = 정답 공개 뒤(맞힌 사람 ✅ 표시) */
+function answerList(q, marks) {
+  const list = q.answers || [];
+  if (!list.length) return '';
+  return `<div class="ans-list">${list.map((a) => `<div class="ans-row ${a.me ? 'me' : ''} ${marks ? (a.ok ? 'ok' : 'no') : ''} ${a.text ? '' : 'empty'}">
+    <span class="ans-name">${esc(a.name)}${a.me ? ' <em>나</em>' : ''}</span>
+    <span class="ans-text">${a.text ? esc(a.text) : '답 없음'}</span>${marks && a.ok ? `<span class="ans-mark">✅ +${a.pts}</span>` : ''}</div>`).join('')}</div>`;
+}
+
+/** 그리기 끝: 답 공개를 기다린다(아직 아무 답도 보여 주지 않는다) */
+function viewClosed() {
+  const q = S.q;
+  if (q.isDrawer) {
+    return `<div class="center">${qno('그림')}<div class="big-emoji">🖌️</div><h1>그리기 끝!<br>수고했어요</h1>
+      <p class="sub">답을 낸 사람 <b>${q.nSent}/${q.nGuessers}명</b></p>
+      <div class="card"><div class="card-label">내가 그린 제시어 (아직 비밀!)</div><div class="tmi-a">${esc(q.word)}</div></div>${tv}</div>`;
+  }
+  return `<div class="center">${qno('그림')}<div class="big-emoji">⏰</div><h1>그리기 끝!</h1>
+    <div class="card"><div class="card-label">내가 낸 답</div><div class="tmi-a ${q.mine ? '' : 'none'}">${q.mine ? esc(q.mine) : '답을 내지 못했어요'}</div></div>
+    <p class="sub">곧 모두의 답을 공개해요. 맞았는지는 그다음에!</p>${tv}</div>`;
+}
+
+/** 답 공개: 모두가 적은 답을 본다. 맞았는지는 아직 모른다. */
+function viewAnswers() {
+  const q = S.q;
+  return `<div class="center">${qno('그림')}<div class="big-emoji">🗣️</div><h1>모두의 답 공개!</h1>
+    ${answerList(q, false) || '<p class="sub">답을 낸 사람이 없어요</p>'}
+    <p class="sub">${q.isDrawer ? '정답은 아직 비밀! 🤫' : '정답은 곧 공개돼요 🥁'}</p>${tv}</div>`;
 }
 
 function viewPick() {
@@ -609,7 +630,7 @@ function viewDrawing() {
   const q = S.q;
   if (q.isDrawer) {
     return `<div class="pad-wrap">
-      <div class="pad-head"><span class="pad-word">${esc(q.word)}</span><span class="pad-meta"><span data-bind="ncorrect"></span>${sec}</span></div>
+      <div class="pad-head"><span class="pad-word">${esc(q.word)}</span><span class="pad-meta"><span data-bind="nsent"></span>${sec}</span></div>
       <div class="pad-canvas"><canvas id="pad"></canvas></div>
       <div class="tools">
         <div class="tool-row colors">${COLORS.map((c, i) => `<button class="swatch" data-act="color" data-i="${i}" style="--c:${c}" aria-label="${COLOR_NAMES[i]}"></button>`).join('')}
@@ -623,18 +644,15 @@ function viewDrawing() {
       </div>
     </div>`;
   }
-  if (q.guessed) {
-    return `<div class="center">${qno('그림')}<div class="big-emoji">🎉</div><h1>정답!</h1>${gainBadge(q.gained)}
-      <p class="sub">다른 사람이 맞힐 때까지 쉿 🤫</p>${tv}</div>`;
-  }
+  // 맞히는 사람: 답을 내도 맞았는지는 알려 주지 않는다. 그리기가 끝나기 전까지 몇 번이든 바꿀 수 있다.
   return `<div class="vote guess">${qno('그림')}<h1><b>${esc(q.drawer)}</b>님의 그림은? ${sec}</h1>
     <div class="hint" data-bind="hint"></div>
     <form id="guessForm" class="guess-form">
-      <input id="guessInput" class="text-input" maxlength="24" autocomplete="off" autocapitalize="off" autocorrect="off" enterkeyhint="send" placeholder="정답을 입력하세요">
-      <button class="btn btn-primary">보내기</button>
+      <input id="guessInput" class="text-input" maxlength="24" autocomplete="off" autocapitalize="off" autocorrect="off" enterkeyhint="send" placeholder="답을 입력하세요">
+      <button class="btn btn-primary" data-bind="sendlabel">보내기</button>
     </form>
-    <div class="log" data-bind="log"></div>
-    <p class="guide">📺 그림은 TV에 나와요. 띄어쓰기는 틀려도 괜찮아요.</p></div>`;
+    <div class="mine" data-bind="mine"></div>
+    <p class="guide">📺 그림은 TV에 나와요. 모두의 답과 정답은 그리기가 끝난 뒤에 공개돼요. 띄어쓰기는 틀려도 괜찮아요.</p></div>`;
 }
 
 /** 마무리: 순위·시상 없이 인사만 */
@@ -671,7 +689,9 @@ function currentView() {
     case 'vote': return [['vote', S.stage, q.n, q.my, q.isAuthor, local.acted].join(':'), viewVote];
     case 'reveal': return [['reveal', S.stage, q.n].join(':'), viewReveal];
     case 'pick': return [['pick', q.n, q.isDrawer].join(':'), viewPick];
-    case 'drawing': return [['drawing', q.n, q.isDrawer, q.guessed].join(':'), viewDrawing];
+    case 'drawing': return [['drawing', q.n, q.isDrawer].join(':'), viewDrawing];
+    case 'closed': return [['closed', q.n, q.isDrawer].join(':'), viewClosed];
+    case 'answers': return [['answers', q.n].join(':'), viewAnswers];
     case 'end': return ['end', viewEnd];
     default: return ['resume', viewResume];
   }
@@ -717,8 +737,14 @@ function update() {
   set('tcards', (el) => { const html = tasteCards(q.cards); if (el.dataset.html !== html) { el.dataset.html = html; el.innerHTML = html; } });
   set('players', (el) => { el.innerHTML = S.players.map((p) => `<span class="chip ${p.done ? 'on' : ''} ${p.on ? '' : 'dim'}">${esc(p.name)}${p.done ? ' ✓' : ' ✍️'}</span>`).join(''); });
   set('hint', (el) => { el.innerHTML = hintBoxes(q.hint) + (q.hintOn ? '<small>초성 힌트!</small>' : ''); });
-  set('ncorrect', (el) => { el.textContent = q.nCorrect ? `✅ ${q.nCorrect}명 정답 ` : ''; });
-  set('log', (el) => { el.innerHTML = local.log.map((g) => `<div class="log-item ${g.close ? 'close' : ''}">${esc(g.text)} <em>${g.close ? '아까워요! 🤏' : '땡'}</em></div>`).join(''); });
+  set('nsent', (el) => { el.textContent = q.nGuessers ? `✏️ 제출 ${q.nSent}/${q.nGuessers}명 ` : ''; });
+  set('sendlabel', (el) => { el.textContent = q.mine ? '바꾸기' : '보내기'; });
+  set('mine', (el) => {
+    const html = q.mine
+      ? `<div class="sent-card"><span class="sent-tag">✅ 제출 완료 <small>(바꿀 수 있어요)</small></span><b>${esc(q.mine)}</b></div>`
+      : '<p class="sent-none">아직 답을 내지 않았어요</p>';
+    if (el.dataset.html !== html) { el.dataset.html = html; el.innerHTML = html; }
+  });
   updateTimer();
 }
 
@@ -999,8 +1025,10 @@ app.addEventListener('submit', (e) => {
     const input = $('#guessInput');
     const text = cleanText(input.value, 24);
     if (!text) return;
-    if (send({ t: 'guess', text })) input.value = '';
-    else toast('연결을 확인하는 중이에요.');
+    if (send({ t: 'guess', text })) {
+      input.value = '';
+      if (navigator.vibrate) navigator.vibrate(40);
+    } else toast('연결을 확인하는 중이에요.');
     input.focus();
   }
 });
