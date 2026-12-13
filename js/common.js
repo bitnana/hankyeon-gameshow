@@ -51,23 +51,52 @@ export function parseBalance(text) {
 
 /**
  * 캐치마인드 제시어(한 줄에 하나)를 검사한다.
- * items: 쓸 수 있는 제시어(같은 말은 한 번만), bad: 너무 길거나 글자가 없는 줄
+ *   [주제]            ← 이 줄 아래의 제시어는 모두 이 주제
+ *   제시어
+ *   제시어 / 초성 끔   ← 이 문제는 초성 힌트를 보여 주지 않는다
+ * items: 쓸 수 있는 제시어(같은 말은 한 번만), list: 제시어별 { w, topic, hint }, bad: 쓸 수 없는 줄
  */
 export const WORD_MAX = 12;
+export const TOPIC_MAX = 8;
+const HINT_OFF = /^(초성|힌트)\s*(힌트)?\s*(끔|끄기|없음|안\s*보이기|x|off)$/i;
 export function checkWordsText(text) {
   const items = [];
+  const list = [];
   const bad = [];
   const seen = new Set();
+  let topic = '';
   String(text || '').split('\n').forEach((raw, i) => {
     const line = raw.replace(/\s+/g, ' ').trim();
     if (!line || line.startsWith('#')) return;
-    const key = normalize(line);
-    if (!key || [...line].length > WORD_MAX) return bad.push({ line: i + 1, text: line });
+    const head = line.match(/^\[(.*)\]$/);
+    if (head) {
+      const t = head[1].trim();
+      if ([...t].length > TOPIC_MAX) return bad.push({ line: i + 1, text: line });
+      topic = t;
+      return;
+    }
+    const [w, ...opts] = line.split('/').map((x) => x.trim());
+    const key = normalize(w);
+    if (!key || [...w].length > WORD_MAX || opts.length > 1 || (opts.length && !HINT_OFF.test(opts[0]))) return bad.push({ line: i + 1, text: line });
     if (seen.has(key)) return;
     seen.add(key);
-    items.push(line);
+    items.push(w);
+    list.push({ w, topic, hint: !opts.length });
   });
-  return { items, bad };
+  return { items, list, bad };
+}
+
+/** 제시어 목록({ w, topic, hint })을 위 형식의 글자로 바꾼다. 같은 주제끼리 묶는다. */
+export function wordsToText(list) {
+  const groups = new Map();
+  for (const x of list) {
+    const w = String(x.w ?? '').replace(/[\/\[\]]/g, ' ').replace(/^[#\s]+/, '').replace(/\s+/g, ' ').trim();
+    if (!w) continue;
+    const t = String(x.topic ?? '').replace(/[\[\]]/g, ' ').replace(/\s+/g, ' ').trim();
+    if (!groups.has(t)) groups.set(t, []);
+    groups.get(t).push(w + (x.hint === false ? ' / 초성 끔' : ''));
+  }
+  return [...groups].map(([t, ws]) => `[${t}]\n${ws.join('\n')}`).join('\n\n');
 }
 
 export function cleanText(s, max) {

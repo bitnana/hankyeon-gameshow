@@ -188,10 +188,46 @@ try {
     check('제시어 편집 버튼에 "N개 · 기본" 표시', (await host.locator('#editWordsBtn').textContent()).includes(`${nDefault}개 · 기본`), `${nDefault}개`);
     await host.click('#editWordsBtn');
     await host.waitForSelector('#editor:not([hidden])');
-    check('제시어 편집 창: 한 줄에 하나씩', (await host.locator('#edTitle').textContent()).includes('제시어 편집') && (await host.inputValue('#edText')).includes('루돌프\n') && (await host.locator('#edTabs button.on').textContent()) === '캐치마인드 제시어');
+    // 기본 화면: 문제마다 주제 칸과 초성 힌트 켬/끔이 있는 목록
+    const edRows = () => host.evaluate(() => [...document.querySelectorAll('#edRows .ed-row')].map((r) => ({ w: r.querySelector('.ed-w').value, topic: r.querySelector('.ed-t').value, hint: r.querySelector('[data-f="hint"]').checked, bad: r.classList.contains('bad') })));
+    const edStatus = async () => (await host.locator('#edStatus').textContent()).trim();
+    let rows = await edRows();
+    const nTopics = new Set(rows.map((r) => r.topic)).size;
+    check('제시어 편집 창: 문제마다 주제 칸 + "초성 힌트 보이기" 켬/끔(기본은 모두 켬)', (await host.locator('#edTitle').textContent()).includes('제시어 편집') && (await host.locator('#edTabs button.on').textContent()) === '캐치마인드 제시어' && rows.length === nDefault && rows[0].w === '루돌프' && rows.every((r) => r.topic && r.hint) && !(await host.locator('#edText').isVisible()), `${rows.length}줄 · 주제 ${nTopics}가지`);
+    check('기존 제시어에 주제가 채워져 있음(크리스마스·음식·영화·동물 등)', ['크리스마스', '음식', '영화', '동물'].every((t) => rows.some((r) => r.topic === t)) && (await edStatus()).includes(`제시어 ${nDefault}개 · 주제 ${nTopics}가지 · 초성 힌트 끔 0개`), await edStatus());
     await shot(host, '00-tv-editor-words');
+    await host.click('#edRows .ed-row:nth-child(1) .ed-hint');
+    await host.fill('#edRows .ed-row:nth-child(2) .ed-t', '산타 마을');
+    rows = await edRows();
+    check('목록에서 문제별로 초성 힌트 끄기 · 주제 고치기', !rows[0].hint && rows[1].topic === '산타 마을' && (await edStatus()).includes(`주제 ${nTopics + 1}가지 · 초성 힌트 끔 1개`) && (await host.locator('#edRows .ed-row:nth-child(1) .ed-hint .off').isVisible()) && !(await host.locator('#edRows .ed-row:nth-child(1) .ed-hint .on').isVisible()), await edStatus());
+    await host.fill('#edNewWord', '눈 사람');
+    await host.fill('#edNewTopic', '겨울');
+    await host.click('#edAddForm button');
+    check('이미 있는 제시어는 다시 넣지 않고 알려 줌(띄어쓰기만 달라도)', (await edRows()).length === nDefault && (await edStatus()).includes('이미 목록에 있는 제시어예요: 눈 사람'), await edStatus());
+    await host.fill('#edNewWord', '붕어빵 트럭');
+    await host.fill('#edNewTopic', '겨울 간식');
+    await host.click('#edAddForm button');
+    rows = await edRows();
+    check('새 제시어 추가: 주제와 함께 맨 위에(초성 힌트 켬)', rows.length === nDefault + 1 && rows[0].w === '붕어빵 트럭' && rows[0].topic === '겨울 간식' && rows[0].hint && (await edStatus()).includes(`제시어 ${nDefault + 1}개`), await edStatus());
+    await host.fill('#edRows .ed-row:nth-child(1) .ed-w', '루돌프');
+    check('목록에서 고치다 같은 제시어가 두 번 되면 빨간 칸으로 알려 줌', (await edRows()).filter((r) => r.bad).length === 1 && (await edStatus()).includes('같은 제시어는 한 번만'), await edStatus());
+    await host.fill('#edRows .ed-row:nth-child(1) .ed-w', '!!!');
+    check('글자가 없는 제시어는 빨간 칸으로 알려 줌', (await edRows())[0].bad && (await host.evaluate(() => document.querySelector('#edStatus').classList.contains('bad'))));
+    await host.click('#edRows .ed-row:nth-child(1) [data-act="ed-del"]');
+    rows = await edRows();
+    check('제시어 지우기', rows.length === nDefault && rows[0].w === '루돌프' && !rows[0].hint && !(await host.evaluate(() => document.querySelector('#edStatus').classList.contains('bad'))));
+    await shot(host, '00-tv-editor-words-edit');
+    // 글자로 한꺼번에 고치기: [주제] 줄과 "/ 초성 끔"
+    await host.click('[data-act="ed-view"]');
+    {
+      const text = await host.inputValue('#edText');
+      check('"글자로 한꺼번에 고치기": [주제] 줄 아래 제시어, 끈 문제는 "/ 초성 끔"', (await host.locator('#edText').isVisible()) && !(await host.locator('#edWords').isVisible()) && text.startsWith('[크리스마스]\n루돌프 / 초성 끔\n') && text.includes('\n\n[산타 마을]\n') && (await host.locator('#edViewBtn').textContent()).includes('목록으로 고치기'), text.slice(0, 30).replace(/\n/g, '⏎'));
+    }
+    await shot(host, '00-tv-editor-words-text');
     await host.fill('#edText', '눈사람\n이것은열두글자가넘는아주긴제시어\n트리\n산타');
     check('너무 긴 제시어는 저장 전에 알려 줌(줄 번호 포함)', await host.evaluate(() => { const t = document.querySelector('#edStatus'); return t.classList.contains('bad') && t.textContent.includes('2번째 줄'); }));
+    await host.click('[data-act="ed-view"]');
+    check('틀린 줄이 있으면 목록 화면으로 넘어가지 않음', (await host.locator('#edText').isVisible()) && !(await host.locator('#edWords').isVisible()));
     await host.click('[data-act="ed-save"]');
     await sleep(300);
     check('틀린 줄이 있으면 제시어도 저장되지 않음', (await host.locator('#editor').isVisible()) && (await wpool()).length === nDefault);
@@ -202,10 +238,11 @@ try {
     await host.click('[data-act="ed-save"]');
     await host.waitForSelector('#editor', { state: 'hidden' });
     check('저장: 제시어 목록이 고친 내용으로 바뀜', (await wpool()).join(',') === '눈사람,트리,산타,루돌프' && (await host.locator('#editWordsBtn').textContent()).includes('4개 · 직접 고침') && typeof (await host.evaluate(() => JSON.parse(localStorage.getItem('hankyeon-words-custom-v1')).xmas)) === 'string');
+    check('주제 줄이 없는 예전 목록: 기본 목록에서 주제를 찾아 채움(없으면 주제 없이, 초성은 켬)', await host.evaluate(() => { const H = window.__hankyeon; return H.wordInfo('눈사람').topic === '겨울' && H.wordInfo('루돌프').topic === '크리스마스' && H.wordInfo('트리').topic === '' && ['눈사람', '트리', '산타', '루돌프'].every((w) => H.wordInfo(w).hint === true); }));
     await host.click('#editBalanceBtn');
     await host.waitForSelector('#editor:not([hidden])');
     await host.click('[data-act="ed-tab"][data-v="words"]');
-    check('편집 창 안에서 밸런스 질문 ↔ 제시어 탭 전환', (await host.inputValue('#edText')) === '눈사람\n트리\n# 메모는 무시\n\n산타\n눈 사람\n루돌프' && (await host.locator('#edTitle').textContent()).includes('제시어'));
+    check('편집 창 안에서 밸런스 질문 ↔ 제시어 탭 전환', (await host.inputValue('#edText')) === '눈사람\n트리\n# 메모는 무시\n\n산타\n눈 사람\n루돌프' && (await host.locator('#edTitle').textContent()).includes('제시어') && (await edRows()).map((r) => `${r.w}:${r.topic}`).join(',') === '눈사람:겨울,트리:,산타:,루돌프:크리스마스');
     dialogs.length = 0;
     await host.click('[data-act="ed-reset"]');
     await sleep(200);
@@ -643,7 +680,7 @@ try {
   for (const p of (await G()).players) ids[p.name] = p.id;
   const phoneById = (id) => phones.find((ph) => ids[ph.name] === id);
   const words = await host.evaluate(() => {
-    const lines = (t) => t.split('\n').map((s) => s.trim()).filter((s) => s && !s.startsWith('#'));
+    const lines = (t) => t.split('\n').map((s) => s.split('/')[0].trim()).filter((s) => s && !s.startsWith('#') && !s.startsWith('[')); // [주제] 줄과 "/ 초성 끔"은 뺀다
     return { xmas: lines(window.HANKYEON_WORDS_XMAS), general: lines(window.HANKYEON_WORDS), pool: window.__hankyeon.wordPool() };
   });
   check('크리스마스 제시어 40개 이상', words.xmas.length >= 40, `${words.xmas.length}개`);
@@ -689,6 +726,17 @@ try {
     rows: [...document.querySelectorAll('.ans-row')].map((el) => ({ name: el.querySelector('.ans-name').firstChild.textContent.trim(), text: el.querySelector('.ans-text').textContent, ok: el.classList.contains('ok'), me: el.classList.contains('me'), mark: el.querySelector('.ans-mark') ? el.querySelector('.ans-mark').textContent : '' })),
   }));
   const scores = async () => (await G()).players.map((p) => p.score).join(',');
+  // 주제: 제시어 목록에 적어 둔 주제 / TV에 보이는 주제 / 답 적는 휴대폰에 보이는 주제
+  const topicOf = (w) => host.evaluate((x) => window.__hankyeon.wordInfo(x).topic, w);
+  const tvTopic = () => host.evaluate(() => {
+    const el = document.querySelector('#dvTopic');
+    const b = el.querySelector('b');
+    const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
+    const box = el.getBoundingClientRect();
+    const row = el.parentElement.getBoundingClientRect();
+    return { shown: !el.hidden && box.width > 0, text: b ? b.textContent : '', font: b && !el.hidden ? parseFloat(getComputedStyle(b).fontSize) / rem : 0, inside: box.right <= row.right + 1 };
+  });
+  const phoneTopic = (page) => page.evaluate(() => { const b = document.querySelector('.topic b'); return b ? { text: b.textContent, px: parseFloat(getComputedStyle(b).fontSize) } : null; });
   const chosungOf = (w) => host.evaluate(async (x) => (await import('./js/common.js')).chosung(x).replace(/\s/g, ''), w);
   for (let turn = 0; turn < 4; turn++) {
     await waitHost((n) => { const g = window.__hankyeon.G; return g.phase === 'pick' && g.stage === 'draw' && g.draw.pos === n; }, turn);
@@ -696,8 +744,13 @@ try {
     const drawer = phoneById(g.draw.turn.drawer);
     const guessers = phones.filter((ph) => ph !== drawer);
     await drawer.page.waitForSelector('[data-act="pick"]');
-    const choices = await drawer.page.locator('[data-act="pick"]').allTextContents();
+    const choices = await drawer.page.locator('[data-act="pick"] b').allTextContents();
     seenChoices.push(...choices);
+    {
+      const shown = await drawer.page.locator('[data-act="pick"] small').allTextContents();
+      const want = await Promise.all(choices.map(topicOf));
+      check(`그림 ${turn + 1}: 고르는 화면에 제시어마다 주제, TV에는 아직 주제 없음`, shown.length === 3 && want.every((t, i) => t && shown[i] === `주제 · ${t}`) && !(await tvTopic()).shown, shown.join(', '));
+    }
     check(`그림 ${turn + 1}: 제시어 3개 모두 크리스마스·겨울·연말 목록`, choices.length === 3 && choices.every((w) => words.xmas.includes(w)) && !choices.some((w) => usedWords.includes(w)), choices.join(', '));
     if (turn === 0) { await shot(host, '03-tv-draw-pick'); await shot(drawer.page, '03-phone-draw-pick'); }
     await drawer.page.locator('[data-act="pick"]').nth(1).click();
@@ -728,6 +781,14 @@ try {
     check(`그림 ${turn + 1}: 휴대폰 획이 TV에 실시간 반영`, ink > 300, `픽셀 표본 ${ink}`);
 
     for (const gph of guessers) await gph.page.waitForSelector('#guessInput');
+    const topic = await topicOf(word);
+    {
+      const tv = await tvTopic();
+      const phs = await Promise.all(guessers.map((ph) => phoneTopic(ph.page)));
+      check(`그림 ${turn + 1}: 주제 "${topic}"가 TV에 처음부터 크게(정답은 숨김)`, !!topic && g.draw.turn.topic === topic && tv.shown && tv.text === topic && tv.font >= 1.5 && tv.inside && !(await host.locator('#drawView').textContent()).includes(word), `${tv.font.toFixed(2)}rem`);
+      check(`그림 ${turn + 1}: 답 적는 휴대폰 3대 모두 주제를 처음부터 크게(정답은 숨김)`, phs.every((x) => x && x.text === topic && x.px >= 28) && !(await guessers[0].page.locator('#app').textContent()).includes(word), phs.map((x) => x && `${x.text} ${x.px}px`).join(', '));
+      check(`그림 ${turn + 1}: 그리는 사람 휴대폰에도 제시어 옆에 주제`, (await drawer.page.locator('.pad-word small').textContent()) === topic);
+    }
     const guess = async (ph, text) => { await ph.page.fill('#guessInput', text); await ph.page.press('#guessInput', 'Enter'); };
     const sentCount = (n) => waitHost((k) => Object.keys(window.__hankyeon.G.draw.turn.answers).length === k, n);
     const answerIs = (ph, text) => waitHost(([id, x]) => { const a = window.__hankyeon.G.draw.turn.answers[id]; return !!a && a.text === x; }, [ids[ph.name], text]);
@@ -835,6 +896,11 @@ try {
       check(`그림 ${turn + 1}: "답 공개" → 모두가 적은 답이 TV에(맞았는지 표시 없음, 정답은 아직)`, tv.rows.length === 3 && tv.rows.every((r) => r.text === want[r.name] && !r.em && !r.cls.includes('ok')) && !tv.text.includes('✅') && tv.answer === null && !tv.banner.includes('맞힌 사람') && tv.banner.includes('정답은 무엇일까요') && tv.label.startsWith('제시어'), JSON.stringify(tv.rows));
       check(`그림 ${turn + 1}: 답 공개 때는 아직 점수 없음, "② 정답 공개" 버튼이 켜짐`, (await scores()) === scoreBefore && Object.keys(g2.gains).length === 0 && Object.keys(g2.draw.turn.guessed).length === 0 && tv.btns[0].off && tv.btns[1].text === '② 정답 공개' && !tv.btns[1].off && tv.next === '정답 공개 ▶' && (await host.locator('#scoreboard .mk.gain').count()) === 0);
       check(`그림 ${turn + 1}: 휴대폰도 모두의 답만(맞았는지·점수 없음)`, ph.h1.includes('모두의 답') && ph.rows.length === 3 && ph.rows.every((r) => r.text === want[r.name] && !r.ok && !r.mark) && ph.rows.filter((r) => r.me).length === 1 && ph.rows.find((r) => r.me).name === guessers[1].name && ph.gain === 0 && !/정답!/.test(ph.text), JSON.stringify(ph.rows));
+      {
+        const tt = await tvTopic();
+        const pt = await phoneTopic(guessers[1].page);
+        check(`그림 ${turn + 1}: 그리기가 끝나고 답을 공개할 때도 주제는 계속 표시(TV·휴대폰)`, tt.shown && tt.text === topic && !!pt && pt.text === topic);
+      }
       if (turn === 0) {
         await shot(host, '03-tv-draw-answers');
         await shot(guessers[1].page, '03-phone-draw-answers');
@@ -856,6 +922,7 @@ try {
       const tv = await tvDraw();
       const ok = tv.rows.filter((r) => r.cls === 'ok');
       check(`그림 ${turn + 1}: TV에 정답 크게 + 맞힌 사람 ✅ +점수, 점수판 갱신`, tv.answer === word && tv.banner.includes(word) && tv.label === '정답' && ok.length === nCorrect && ok.every((r) => r.em === `✅ +${t.guessed[ids[r.name]].pts}`) && (await host.locator('#scoreboard .mk.gain').count()) === nCorrect + 1 && tv.next === (turn < 3 ? '다음 그림 ▶' : '다음 ▶'), JSON.stringify(tv.rows));
+      check(`그림 ${turn + 1}: 정답이 나오면 TV는 주제 대신 정답, 휴대폰은 "정답 · 주제 ${topic}"`, !(await tvTopic()).shown && (await guessers[0].page.locator('#app').textContent()).includes(`정답 · 주제 ${topic}`));
       const ph = await phoneSees(guessers[0].page);
       check(`그림 ${turn + 1}: 휴대폰은 이때 처음 "정답!" + 점수`, ph.h1 === '정답!' && ph.gain === 1 && ph.text.includes(`+${t.guessed[ids[guessers[0].name]].pts}점`) && ph.text.includes(word) && ph.rows.filter((r) => r.ok).length === nCorrect);
       if (turn % 2 === 0) {
@@ -899,7 +966,7 @@ try {
     check('한 판 더: 점수는 0부터 다시', g.players.every((p) => p.score === 0) && g.counts.draw === 2);
     const drawer = phoneById(g.draw.turn.drawer);
     await drawer.page.waitForSelector('[data-act="pick"]');
-    const choices = await drawer.page.locator('[data-act="pick"]').allTextContents();
+    const choices = await drawer.page.locator('[data-act="pick"] b').allTextContents();
     check('한 판 더: 제시어는 여전히 크리스마스 목록, 이미 나온 정답은 안 나옴', choices.every((w) => words.xmas.includes(w)) && !choices.some((w) => usedWords.includes(w)), choices.join(', '));
     seenChoices.push(...choices);
     check(`지금까지 나온 제시어 ${seenChoices.length}개 모두 크리스마스 묶음`, seenChoices.every((w) => words.xmas.includes(w) && !words.general.includes(w)));
@@ -952,6 +1019,31 @@ try {
   await host.click('[data-act="lobby"]');
   await waitPhase('lobby');
   check('게임 고르기 → 로비(설정·질문 편집용), 참가자·답 유지', (await G()).players.length === 5 && (await host.locator('.slot.ready').count()) === 5 && (await host.locator('#startBtn').textContent()).includes('게임 고르기로'));
+  // 문제마다 주제를 고치고 초성 힌트를 끈 목록으로 캐치마인드
+  step('4-2. 문제별 주제 · 초성 힌트 켜고 끄기');
+  await host.click('#editWordsBtn');
+  await host.waitForSelector('#editor:not([hidden])');
+  await host.click('[data-act="ed-view"]');
+  await host.fill('#edText', '[음식]\n붕어빵\n[동물]\n펭귄\n나 홀로 집에');
+  await host.click('[data-act="ed-view"]');
+  await host.waitForSelector('#edRows .ed-row');
+  {
+    const rows = () => host.evaluate(() => [...document.querySelectorAll('#edRows .ed-row')].map((r) => `${r.querySelector('.ed-w').value}:${r.querySelector('.ed-t').value}:${r.querySelector('[data-f="hint"]').checked ? '켬' : '끔'}`).join(','));
+    check('글자로 적은 [주제]가 목록의 주제 칸으로', (await rows()) === '붕어빵:음식:켬,펭귄:동물:켬,나 홀로 집에:동물:켬', await rows());
+    await host.fill('#edRows .ed-row:nth-child(3) .ed-t', '영화');
+    await host.click('#edRows .ed-row:nth-child(1) .ed-hint');
+    check('문제별로 주제를 고치고 초성 힌트를 끔', (await rows()) === '붕어빵:음식:끔,펭귄:동물:켬,나 홀로 집에:영화:켬' && (await host.locator('#edStatus').textContent()).includes('제시어 3개 · 주제 3가지 · 초성 힌트 끔 1개'), await host.locator('#edStatus').textContent());
+    await host.click('[data-act="ed-save"]');
+    await host.waitForSelector('#editor', { state: 'hidden' });
+    const saved = await host.evaluate(() => JSON.parse(localStorage.getItem('hankyeon-words-custom-v1')).xmas);
+    const info = await host.evaluate(() => ['붕어빵', '펭귄', '나 홀로 집에'].map((w) => window.__hankyeon.wordInfo(w)));
+    check('저장: 주제와 초성 힌트 설정이 이 브라우저에 남음', saved === '[음식]\n붕어빵 / 초성 끔\n\n[동물]\n펭귄\n\n[영화]\n나 홀로 집에' && JSON.stringify(info) === JSON.stringify([{ topic: '음식', hint: false }, { topic: '동물', hint: true }, { topic: '영화', hint: true }]) && (await host.locator('#editWordsBtn').textContent()).includes('3개 · 직접 고침'), saved.replace(/\n/g, '⏎'));
+    await host.click('#editWordsBtn');
+    await host.waitForSelector('#editor:not([hidden])');
+    check('다시 열어도 그대로(붕어빵은 초성 끔)', (await rows()) === '붕어빵:음식:끔,펭귄:동물:켬,나 홀로 집에:영화:켬');
+    await host.click('[data-act="ed-close"]');
+    await host.waitForSelector('#editor', { state: 'hidden' });
+  }
   // 로비에서 게임 고르기를 거치지 않고 바로 원하는 게임으로
   await host.click('#startDrawBtn');
   await waitPhase('intro', 'draw');
@@ -961,6 +1053,59 @@ try {
   await next();
   await waitPhase('pick', 'draw');
   check('안내에서 "시작" → 바로 첫 그림(5명)', (await G()).draw.order.length === 5 && (await host.locator('#dvTurn').textContent()) === '그림 1/5');
+  {
+    // 그림 1: 초성 힌트를 끈 문제(붕어빵 · 주제 음식) / 그림 2: 켠 문제(나 홀로 집에 · 주제 영화)
+    const all = [...phones, { ...late, name: '늦은이' }];
+    const pickWord = async (w) => {
+      const g = await G();
+      const drawer = all.find((ph) => g.players.find((p) => p.id === g.draw.turn.drawer).name === ph.name);
+      await drawer.page.waitForSelector('[data-act="pick"]');
+      const btns = await drawer.page.locator('[data-act="pick"]').evaluateAll((els) => els.map((b) => ({ w: b.querySelector('b').textContent, topic: b.querySelector('small') ? b.querySelector('small').textContent : '' })));
+      await drawer.page.locator('[data-act="pick"]').nth(btns.findIndex((b) => b.w === w)).click();
+      await waitPhase('drawing', 'draw');
+      const guessers = all.filter((ph) => ph !== drawer);
+      for (const ph of guessers) await ph.page.waitForSelector('#guessInput');
+      return { drawer, guessers, btns };
+    };
+    let r = await pickWord('붕어빵');
+    check('고친 주제가 고르는 화면에 그대로', r.btns.map((b) => `${b.w}=${b.topic}`).sort().join(',') === ['붕어빵=주제 · 음식', '펭귄=주제 · 동물', '나 홀로 집에=주제 · 영화'].sort().join(','), r.btns.map((b) => `${b.w}=${b.topic}`).join(','));
+    let g = await G();
+    let tv = await tvDraw();
+    check('초성 끈 문제: TV에 주제 "음식" + "초성 힌트 없음" 안내', g.draw.turn.topic === '음식' && g.draw.turn.hintOk === false && (await tvTopic()).text === '음식' && (await tvTopic()).shown && tv.label.includes('3글자') && tv.label.includes('초성 힌트 없음'), tv.label);
+    check('초성 끈 문제: 휴대폰에 주제 "음식" + "초성 힌트 없는 문제예요"', (await phoneTopic(r.guessers[0].page)).text === '음식' && (await r.guessers[0].page.locator('.hint small.off').textContent()).includes('초성 힌트 없는 문제'));
+    await shot(host, '03-tv-draw-nohint');
+    await shot(r.guessers[0].page, '03-phone-draw-nohint');
+    await host.evaluate(() => { window.__hankyeon.G.deadline = Date.now() + 9000; }); // 15초 아래로
+    await sleep(1500);
+    g = await G();
+    tv = await tvDraw();
+    check('초성 끈 문제: 15초 아래로 내려가도 초성이 끝까지 안 나옴(TV·휴대폰)', g.settings.hint === true && !g.draw.turn.hintOn && !tv.label.includes('초성 힌트!') && !tv.hint.includes('ㅂ') && !(await r.guessers[0].page.locator('.hint').textContent()).includes('ㅂ') && (await r.guessers[0].page.locator('.hint small').textContent()).includes('없는 문제'), tv.label);
+    await host.evaluate(() => { window.__hankyeon.G.deadline = Date.now() + 70000; });
+    await r.guessers[0].page.fill('#guessInput', '붕어빵');
+    await r.guessers[0].page.press('#guessInput', 'Enter');
+    await waitHost(() => Object.keys(window.__hankyeon.G.draw.turn.answers).length === 1);
+    await next();
+    await waitPhase('closed', 'draw');
+    check('초성 끈 문제: 그리기가 끝나도 초성 없이 주제만', !(await G()).draw.turn.hintOn && (await tvTopic()).text === '음식' && !(await tvDraw()).hint.includes('ㅂ'));
+    await next();
+    await waitPhase('answers', 'draw');
+    await next();
+    await waitPhase('reveal', 'draw');
+    g = await G();
+    check('초성 끈 문제도 점수·정답 공개는 그대로', (await tvDraw()).answer === '붕어빵' && g.draw.turn.correct === 1 && Object.keys(g.draw.turn.guessed).length === 1);
+    await next();
+    await waitHost(() => { const x = window.__hankyeon.G; return x.phase === 'pick' && x.draw.pos === 1; });
+    r = await pickWord('나 홀로 집에');
+    g = await G();
+    check('초성 켠 문제: 주제 "영화", 처음에는 초성 없이 글자 수만', g.draw.turn.topic === '영화' && g.draw.turn.hintOk === true && (await tvTopic()).text === '영화' && (await phoneTopic(r.guessers[0].page)).text === '영화' && !(await tvDraw()).label.includes('초성') && !g.draw.turn.hintOn);
+    await host.evaluate(() => { window.__hankyeon.G.deadline = Date.now() + 16300; });
+    await waitHost(() => window.__hankyeon.G.draw.turn.hintOn, null, 6000);
+    const rem = await host.evaluate(() => window.__hankyeon.G.deadline - Date.now());
+    tv = await tvDraw();
+    await r.guessers[0].page.waitForFunction(() => document.querySelector('.hint small') && document.querySelector('.hint small').textContent.includes('초성 힌트!'));
+    check('초성 켠 문제: 15초 남으면 지금처럼 초성 공개(TV·휴대폰)', rem <= 15000 && rem > 13000 && tv.label.includes('초성 힌트!') && tv.hint === 'ㄴㅎㄹㅈㅇ' && (await r.guessers[0].page.locator('.hint').textContent()).replace(/\s/g, '').startsWith('ㄴㅎㄹㅈㅇ'), `남은 시간 ${(rem / 1000).toFixed(1)}초 · ${tv.hint}`);
+    await host.evaluate(() => { window.__hankyeon.G.deadline = Date.now() + 70000; });
+  }
   await host.click('[data-act="skip"]');
   await waitPhase('menu');
   check('게임에서 나오면 "게임 고르기"로', (await host.locator('.game-card').count()) === 2);
@@ -1030,6 +1175,7 @@ try {
     await host.waitForSelector('#editor', { state: 'hidden' });
     await host.click('#editWordsBtn');
     await host.waitForSelector('#editor:not([hidden])');
+    await host.click('[data-act="ed-view"]');
     await host.fill('#edText', '산타\n루돌프\n눈사람\n트리');
     await host.click('[data-act="ed-save"]');
     await host.waitForSelector('#editor', { state: 'hidden' });

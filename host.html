@@ -67,7 +67,10 @@
         </div>
         <div class="dv-side">
           <div class="dv-head">
-            <span id="dvTurn" class="q-no"></span>
+            <div class="dv-head-row">
+              <span id="dvTurn" class="q-no"></span>
+              <span id="dvTopic" class="dv-topic" hidden></span>
+            </div>
             <span id="dvDrawer" class="dv-drawer"></span>
           </div>
           <div class="dv-hint-box">
@@ -130,9 +133,20 @@
       <p id="edHelp" class="ed-help"></p>
       <p id="edWarn" class="ed-warn" hidden></p>
       <textarea id="edText" spellcheck="false" autocomplete="off"></textarea>
+      <!-- 제시어: 문제마다 주제와 초성 힌트를 고치는 목록 -->
+      <div id="edWords" class="ed-words" hidden>
+        <form id="edAddForm" class="ed-add" autocomplete="off">
+          <input id="edNewWord" class="ed-in" maxlength="12" placeholder="새 제시어 (예: 눈사람)" aria-label="새 제시어">
+          <input id="edNewTopic" class="ed-in" maxlength="8" list="edTopics" placeholder="주제 (예: 겨울)" aria-label="새 제시어의 주제">
+          <button class="btn btn-primary">＋ 추가</button>
+        </form>
+        <div id="edRows" class="ed-rows"></div>
+        <datalist id="edTopics"></datalist>
+      </div>
       <div id="edStatus" class="ed-status"></div>
       <div class="ed-actions">
         <button class="btn btn-ghost" data-act="ed-reset">기본값으로 되돌리기</button>
+        <button id="edViewBtn" class="btn btn-ghost" data-act="ed-view" hidden>📝 글자로 한꺼번에 고치기</button>
         <span class="ed-gap"></span>
         <button class="btn btn-ghost" data-act="ed-close">닫기</button>
         <button class="btn btn-primary" data-act="ed-save">저장</button>

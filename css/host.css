@@ -239,6 +239,13 @@ body.xmas .lobby-title::before { content: '🎄 '; }
 .dv-banner em { color: #ffd9a8; }
 .dv-side { flex: 1; min-width: 0; max-width: 24rem; display: flex; flex-direction: column; gap: 0.9rem; }
 .dv-head { display: flex; flex-direction: column; align-items: flex-start; gap: 0.5rem; }
+.dv-head-row { display: flex; align-items: center; gap: 0.7rem; width: 100%; min-width: 0; }
+.dv-head-row .q-no { flex: none; }
+.dv-head-row.wrap { flex-wrap: wrap; row-gap: 0.4rem; } /* 옆 칸이 좁으면 주제를 다음 줄로 */
+/* 주제: 그리는 동안 계속 크게 */
+.dv-topic { flex: none; display: inline-flex; align-items: baseline; gap: 0.5rem; background: var(--terra); color: #fff; border-radius: 999px; padding: 0.2rem 1.1rem 0.25rem; white-space: nowrap; animation: rise-in 0.3s ease; }
+.dv-topic small { font-size: 0.95rem; font-weight: 700; opacity: 0.85; }
+.dv-topic b { font-family: var(--font-title); font-weight: 400; font-size: 2.5rem; line-height: 1.2; } /* 글자 크기는 fitTopic()이 한 줄에 맞게 줄인다 */
 .dv-drawer { font-size: 1.5rem; color: var(--walnut); }
 .dv-drawer b { font-family: var(--font-title); font-weight: 400; font-size: 1.25em; color: var(--terra); }
 .dv-hint-box { background: var(--paper); border-radius: 1.2rem; padding: 0.9rem 1rem 1.1rem; text-align: center; box-shadow: 0 0.3rem 0.9rem rgba(88, 69, 54, 0.1); }
@@ -350,6 +357,30 @@ body.has-work #main { padding-bottom: 4.6rem; }
 .ed-warn { font-size: 0.95rem; line-height: 1.5; background: var(--terra-soft); color: var(--terra-dark); border-radius: 0.7rem; padding: 0.5rem 0.9rem; font-weight: 700; }
 #edText { flex: 1; min-height: 0; width: 100%; resize: none; border: 0.15rem solid var(--ivory-3); border-radius: 1rem; background: var(--paper); padding: 0.9rem 1.1rem; font-family: var(--font-body); font-size: 1.15rem; line-height: 1.75; color: var(--walnut-dark); outline: none; }
 #edText:focus { border-color: var(--walnut); }
+/* 제시어: 문제마다 주제·초성 힌트를 고치는 목록 */
+.ed-box.rows { width: 60rem; height: 42rem; }
+.ed-words { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 0.6rem; }
+.ed-add { display: flex; gap: 0.6rem; align-items: center; }
+.ed-add .btn { font-size: 1rem; white-space: nowrap; padding: 0.45em 1.1em; }
+.ed-in { min-width: 0; border: 0.12rem solid var(--ivory-3); border-radius: 0.7rem; background: var(--paper); padding: 0.4rem 0.7rem; font-family: var(--font-body); font-size: 1.05rem; color: var(--walnut-dark); outline: none; }
+.ed-in:focus { border-color: var(--walnut); }
+#edNewWord { flex: 1.4; }
+#edNewTopic { flex: 1; }
+.ed-rows { flex: 1; min-height: 0; overflow-y: auto; display: grid; grid-template-columns: 1fr 1fr; gap: 0.4rem 1.2rem; align-content: start; padding: 0.1rem 0.4rem 0.1rem 0.1rem; }
+.ed-row { display: flex; align-items: center; gap: 0.4rem; min-width: 0; }
+.ed-row .ed-w { flex: 1.5; font-weight: 700; }
+.ed-row .ed-t { flex: 1; color: var(--terra-dark); }
+.ed-row.bad .ed-w { border-color: var(--terra); background: var(--terra-soft); }
+.ed-hint { flex: none; position: relative; cursor: pointer; }
+.ed-hint input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.ed-hint span { display: block; min-width: 4.6rem; text-align: center; white-space: nowrap; font-size: 0.9rem; font-weight: 700; border-radius: 999px; padding: 0.4em 0.7em; }
+.ed-hint .on { background: var(--green); color: #fff; }
+.ed-hint .off { background: var(--ivory-3); color: var(--walnut-soft); }
+.ed-hint input:checked ~ .off, .ed-hint input:not(:checked) ~ .on { display: none; }
+.ed-hint input:focus-visible ~ span { outline: 0.15rem solid var(--walnut); outline-offset: 0.1rem; }
+.ed-del { flex: none; width: 2rem; height: 2rem; border: 0; border-radius: 50%; background: transparent; color: var(--walnut-soft); font-size: 1rem; }
+.ed-del:hover { background: var(--terra-soft); color: var(--terra-dark); }
+.ed-empty { grid-column: 1 / -1; text-align: center; color: var(--walnut-soft); padding: 2rem 0; }
 .ed-status { flex: none; min-height: 2.4rem; max-height: 9rem; overflow: auto; font-size: 1rem; line-height: 1.5; border-radius: 0.7rem; padding: 0.45rem 0.9rem; background: var(--ivory-2); color: var(--walnut-dark); }
 .ed-status.ok { background: var(--green-soft); color: #1f5a37; font-weight: 700; }
 .ed-status.bad { background: var(--terra-soft); color: var(--terra-dark); font-weight: 700; }

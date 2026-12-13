@@ -8,7 +8,7 @@
 //       로비·게임 고르기에서 "참가자 취향 보기" 화면(TV 공유용)을 열 수 있다.
 // 이 파일은 관리자 비밀번호를 통과한 뒤에 gate.js가 불러온다.
 import {
-  CONFIG, $, $$, esc, parseBalance, checkBalanceText, checkWordsText, WORD_MAX, cleanText, normalize, chosung, maskWord,
+  CONFIG, $, $$, esc, parseBalance, checkBalanceText, checkWordsText, wordsToText, WORD_MAX, TOPIC_MAX, cleanText, normalize, chosung, maskWord,
   editDistance, shuffle, peerId, newPeer, keepAwake, letItSnow, flySanta,
 } from './common.js';
 import { Board, COLORS, ERASER, SIZE } from './board.js';
@@ -156,10 +156,33 @@ function balancePool(mode = G.settings.mode) {
   if (!poolMemo[mode]) poolMemo[mode] = parseBalance(textOf('balance', mode));
   return poolMemo[mode];
 }
-/** 지금 모드의 캐치마인드 제시어 목록 */
-function wordPool(mode = G.settings.mode) {
-  if (!wordMemo[mode]) wordMemo[mode] = checkWordsText(textOf('words', mode)).items;
+/**
+ * 제시어 글자를 { w, topic, hint } 목록으로 읽는다.
+ * [주제] 줄이 하나도 없는 예전 형식(주제 없이 저장해 둔 목록)은 기본 목록에서 같은 제시어의 주제를 찾아 채운다.
+ */
+function readWords(text, mode = G.settings.mode) {
+  const list = checkWordsText(text).list;
+  if (!/^\s*\[.*\]\s*$/m.test(text)) {
+    const base = new Map(checkWordsText(EDITS.words.defaults[mode]).list.map((x) => [normalize(x.w), x.topic]));
+    for (const x of list) x.topic = base.get(normalize(x.w)) || '';
+  }
+  return list;
+}
+function wordList(mode = G.settings.mode) {
+  if (!wordMemo[mode]) {
+    const list = readWords(textOf('words', mode), mode);
+    wordMemo[mode] = { list, words: list.map((x) => x.w), by: new Map(list.map((x) => [x.w, x])) };
+  }
   return wordMemo[mode];
+}
+/** 지금 모드의 캐치마인드 제시어 목록(글자만) */
+function wordPool(mode = G.settings.mode) {
+  return wordList(mode).words;
+}
+/** 제시어의 주제와 초성 힌트를 보여 줄지(문제별 설정) */
+function wordInfo(w) {
+  const x = wordList().by.get(w);
+  return { topic: x ? x.topic : '', hint: x ? x.hint : true };
 }
 const balKey = (q) => q.a + '|' + q.b;
 const balAnswered = (p) => balancePool().filter((q) => p.bal && p.bal[balKey(q)]).length;
@@ -707,6 +730,9 @@ function turnGuessers(t) {
 function chooseWord(i) {
   const t = G.draw.turn;
   t.word = t.choices[i] || t.choices[0];
+  const info = wordInfo(t.word);
+  t.topic = info.topic; // 주제는 그리기 시작부터 TV와 휴대폰에 보인다
+  t.hintOk = info.hint; // 이 문제에 초성 힌트를 보여 줄지(문항 편집에서 문제마다 고른다)
   G.usedWords.push(t.word);
   t.startedAt = Date.now();
   G.phase = 'drawing';
@@ -952,6 +978,8 @@ function onDeadline() {
 function hintText(t) {
   return t.hintOn ? chosung(t.word) : maskWord(t.word);
 }
+/** 초성 힌트 설정은 켜져 있는데 이 문제만 힌트를 꺼 둔 경우(화면에 "초성 힌트 없음"으로 알린다) */
+const noHint = (t) => !!G.settings.hint && t.hintOk === false;
 
 function itemFor(p) {
   const st = G.stage;
@@ -969,9 +997,10 @@ function itemFor(p) {
     const isDrawer = t.drawer === p.id;
     const q = { n: turnNo(), total: turnTotal(), drawer: name(t.drawer), isDrawer };
     if (ph === 'pick') {
-      if (isDrawer) q.choices = t.choices;
+      if (isDrawer) { q.choices = t.choices; q.topics = t.choices.map((w) => wordInfo(w).topic); }
       return q;
     }
+    q.topic = t.topic || '';
     // 정답 공개 전에는 맞았는지·남의 답이 무엇인지 휴대폰에 보내지 않는다(내 답과 제출한 사람 수만).
     const list = turnGuessers(t);
     q.mine = t.answers[p.id] ? t.answers[p.id].text : null;
@@ -980,6 +1009,7 @@ function itemFor(p) {
     if (ph === 'drawing') {
       q.hint = hintText(t);
       q.hintOn = t.hintOn;
+      q.noHint = noHint(t);
     }
     if (isDrawer && ph !== 'reveal') q.word = t.word;
     if (ph === 'answers' || ph === 'reveal') {
@@ -1471,12 +1501,46 @@ function renderDyn() {
   }
 }
 
+/**
+ * TV의 주제 글자를 들어가는 가장 큰 크기로 맞춘다.
+ * "그림 n/m" 옆에 한 줄로 넣어 보고(2.5rem → 1.5rem), 그래도 넘치면 주제만 다음 줄로 내려 줄 너비에 맞춘다.
+ */
+function fitTopic() {
+  const tp = $('#dvTopic');
+  const b = tp.querySelector('b');
+  if (tp.hidden || !b) return;
+  const row = tp.parentElement;
+  const over = () => tp.getBoundingClientRect().right > row.getBoundingClientRect().right + 0.5;
+  const shrink = (min, max = 2.5) => {
+    let fs = max;
+    b.style.fontSize = fs + 'rem';
+    while (fs > min && over()) {
+      fs = Math.round((fs - 0.1) * 10) / 10;
+      b.style.fontSize = fs + 'rem';
+    }
+  };
+  row.classList.remove('wrap');
+  shrink(1.5);
+  if (!over()) return;
+  row.classList.add('wrap');
+  shrink(1, 1.8); // 한 줄을 더 쓰는 만큼 글자는 조금 작게(답 목록 자리를 남긴다)
+}
+
+window.addEventListener('resize', fitTopic);
+if (document.fonts && document.fonts.ready) document.fonts.ready.then(fitTopic); // 제목 글꼴이 늦게 오면 다시 맞춘다
+
 function renderDraw() {
   const t = G.draw.turn;
   const drawer = P(t.drawer);
   const dn = esc(drawer ? drawer.name : '?');
   $('#dvTurn').textContent = `그림 ${turnNo()}/${turnTotal()}`;
   $('#dvDrawer').innerHTML = `🖌 <b>${dn}</b>님이 그려요`;
+  // 주제: 제시어를 고른 순간부터 정답을 공개하기 전까지 계속 크게 보여 준다(정답이 나오면 정답에 자리를 내준다)
+  const topic = G.phase === 'pick' || G.phase === 'reveal' ? '' : t.topic || '';
+  const tp = $('#dvTopic');
+  tp.hidden = !topic;
+  tp.innerHTML = `<small>주제</small><b>${esc(topic)}</b>`;
+  fitTopic();
   const ov = $('#dvOverlay');
   const banner = $('#dvBanner');
   const ph = G.phase;
@@ -1509,7 +1573,7 @@ function renderDraw() {
     $('#dvHint').innerHTML = '<i>?</i>';
   } else if (ph !== 'reveal') {
     const len = [...t.word].filter((c) => c !== ' ').length;
-    $('#dvHintLabel').textContent = `제시어 · ${len}글자${t.hintOn ? ' · 초성 힌트!' : ''}`;
+    $('#dvHintLabel').textContent = `제시어 · ${len}글자${t.hintOn ? ' · 초성 힌트!' : noHint(t) ? ' · 초성 힌트 없음' : ''}`;
     $('#dvHint').innerHTML = boxes(hintText(t));
     $('#dvHint').className = 'dv-hint ' + (len > 8 ? 'tiny' : len > 6 ? 'small' : '');
     // 그리기가 끝나면 공개 버튼 두 개를 순서대로 누른다: ① 답 공개 → ② 정답 공개
@@ -1598,7 +1662,7 @@ function tick() {
   if (!G.deadline) return;
   updateTimer();
   const rem = G.deadline - Date.now();
-  if (G.phase === 'drawing' && G.settings.hint && !G.draw.turn.hintOn && rem <= HINT_AT_SEC * 1000) {
+  if (G.phase === 'drawing' && G.settings.hint && G.draw.turn.hintOk !== false && !G.draw.turn.hintOn && rem <= HINT_AT_SEC * 1000) {
     G.draw.turn.hintOn = true;
     sync();
   }
@@ -1676,6 +1740,13 @@ document.addEventListener('click', (e) => {
     openEditor(b.dataset.v);
   } else if (act === 'ed-tab') {
     switchEditor(b.dataset.v);
+  } else if (act === 'ed-view') {
+    toggleEditorView();
+  } else if (act === 'ed-del') {
+    edRows.splice(Number(b.dataset.i), 1);
+    renderRows();
+    rowsToText();
+    editorCheck();
   } else if (act === 'ed-save') {
     saveEditor();
   } else if (act === 'ed-reset') {
@@ -1707,29 +1778,150 @@ document.addEventListener('click', (e) => {
 
 // ───────────────────────── 문항 편집(밸런스 질문 · 캐치마인드 제시어) ─────────────────────────
 let edKind = 'balance';
+// 제시어 탭은 두 가지로 고칠 수 있다: 'rows' 문제마다 주제·초성 힌트를 고르는 목록(기본) / 'text' 글자로 한꺼번에
+let edView = 'rows';
+let edRows = []; // 목록으로 고칠 때의 제시어: { w, topic, hint }
+const rowsMode = () => edKind === 'words' && edView === 'rows';
+const TOPIC_IDEAS = ['크리스마스', '겨울', '음식', '동물', '영화', '파티', '스포츠', '일상'];
 const ED_TEXT = {
   balance: {
     title: '✏️ 밸런스 질문 편집', name: '밸런스 질문', placeholder: '예) 레드 와인 vs 화이트 와인',
     help: '한 줄에 질문 하나, <b>A vs B</b> 형식으로 적어 주세요. <b>#</b>으로 시작하는 줄은 쓰지 않아요(예비 질문은 #만 지우면 켜져요).<br>참가자는 입장할 때 여기 있는 질문을 <b>전부</b> 고릅니다. 저장하면 이 노트북 브라우저에 남아 다음에도 그대로 쓰여요.',
   },
   words: {
-    title: '✏️ 제시어 편집', name: '캐치마인드 제시어', placeholder: '예) 눈사람',
-    help: `한 줄에 제시어 하나(<b>${WORD_MAX}자까지</b>). <b>#</b>으로 시작하는 줄은 쓰지 않아요. 그리기 쉬운 낱말이 좋아요.<br>그리는 사람에게 이 중 <b>3개</b>가 무작위로 나와 하나를 고릅니다. 저장하면 이 노트북 브라우저에 남아 다음에도 그대로 쓰여요.`,
+    title: '✏️ 제시어 편집', name: '캐치마인드 제시어', placeholder: '[겨울]\n눈사람\n고드름 / 초성 끔',
+    help: `문제마다 <b>주제</b>(${TOPIC_MAX}자까지)를 적고 <b>초성 힌트</b>를 켜고 끌 수 있어요. 주제는 그리는 동안 TV와 휴대폰에 크게 보이고, 초성은 켜 둔 문제만 15초 남았을 때 나와요.<br>그리는 사람에게 이 중 <b>3개</b>가 무작위로 나와 하나를 고릅니다. 저장하면 이 노트북 브라우저에 남아 다음에도 그대로 쓰여요.`,
+    helpText: `한 줄에 제시어 하나(<b>${WORD_MAX}자까지</b>). <b>[주제]</b> 줄 아래에 적은 제시어는 그 주제가 돼요. 제시어 뒤에 <b>/ 초성 끔</b>을 붙이면 그 문제는 초성 힌트를 보여 주지 않아요.<br><b>#</b>으로 시작하는 줄은 쓰지 않아요. 저장하면 이 노트북 브라우저에 남아 다음에도 그대로 쓰여요.`,
   },
 };
+
+/** 제시어 목록 비교용: 메모·빈 줄·순서 차이를 빼고 같은 내용인지 본다. */
+const wordsCanon = (text) => wordsToText(readWords(text));
+
+/** 목록으로 고칠 때 쓸 수 없는 칸: 글자·숫자가 하나도 없는 제시어 */
+const rowBad = (r) => !!r.w.trim() && !normalize(r.w);
+/** 빨간 칸으로 표시할 줄 번호: 글자가 없는 제시어 + 위에 이미 있는 같은 제시어(띄어쓰기만 다른 것 포함) */
+function badRows() {
+  const seen = new Set();
+  const bad = new Set();
+  edRows.forEach((r, i) => {
+    const key = normalize(r.w);
+    if (rowBad(r) || (key && seen.has(key))) bad.add(i);
+    if (key) seen.add(key);
+  });
+  return bad;
+}
+
+function renderRows() {
+  const bad = badRows();
+  $('#edRows').innerHTML = edRows.map((r, i) => `<div class="ed-row ${bad.has(i) ? 'bad' : ''}" data-i="${i}">
+    <input class="ed-in ed-w" data-f="w" maxlength="${WORD_MAX}" value="${esc(r.w)}" placeholder="제시어" aria-label="제시어">
+    <input class="ed-in ed-t" data-f="topic" maxlength="${TOPIC_MAX}" list="edTopics" value="${esc(r.topic)}" placeholder="주제" aria-label="주제">
+    <label class="ed-hint" title="켜 두면 15초 남았을 때 초성을 보여 줘요"><input type="checkbox" data-f="hint" ${r.hint ? 'checked' : ''} aria-label="초성 힌트 보이기"><span class="on">초성 켬</span><span class="off">초성 끔</span></label>
+    <button type="button" class="ed-del" data-act="ed-del" data-i="${i}" aria-label="이 제시어 지우기" title="이 제시어 지우기">✕</button>
+  </div>`).join('') || '<p class="ed-empty">제시어가 없어요. 위 칸에 적고 <b>＋ 추가</b>를 눌러 주세요.</p>';
+  renderTopics();
+}
+
+/** 주제 칸의 추천 목록: 지금 쓰고 있는 주제 + 자주 쓰는 주제 */
+function renderTopics() {
+  const topics = [...new Set([...edRows.map((r) => r.topic.trim()), ...TOPIC_IDEAS].filter(Boolean))];
+  $('#edTopics').innerHTML = topics.map((t) => `<option value="${esc(t)}"></option>`).join('');
+}
+
+/** 목록에서 고친 내용을 글자 칸(저장·검사에 쓰는 원본)에 옮긴다. */
+function rowsToText() {
+  $('#edText').value = wordsToText(edRows);
+}
+
+/** 새 제시어를 목록 맨 위에 넣는다. 여러 줄을 붙여 넣으면 한 줄에 하나씩 넣는다. 이미 있는 제시어는 넣지 않고 알려 준다. */
+function addWords(text, topic) {
+  const t = cleanText(topic, TOPIC_MAX);
+  const have = new Set(edRows.map((r) => normalize(r.w)).filter(Boolean));
+  const fresh = [];
+  const dup = [];
+  for (const w of String(text || '').split('\n').map((x) => cleanText(x, WORD_MAX)).filter(Boolean)) {
+    const key = normalize(w);
+    if (key && have.has(key)) { dup.push(w); continue; }
+    if (key) have.add(key);
+    fresh.push({ w, topic: t, hint: true });
+  }
+  if (!fresh.length && !dup.length) return;
+  edRows.unshift(...fresh);
+  renderRows();
+  rowsToText();
+  editorCheck();
+  if (fresh.length) $('#edRows').scrollTop = 0;
+  if (dup.length) {
+    const st = $('#edStatus');
+    st.className = 'ed-status bad';
+    st.textContent = `⚠️ 이미 목록에 있는 제시어예요: ${dup.slice(0, 3).join(', ')}${dup.length > 3 ? ` 외 ${dup.length - 3}개` : ''}`;
+    shakeStatus();
+    // 이미 있는 줄을 보여 준다
+    const i = edRows.findIndex((r) => normalize(r.w) === normalize(dup[0]));
+    const el = $(`#edRows .ed-row[data-i="${i}"]`);
+    if (el) el.scrollIntoView({ block: 'center' });
+  }
+}
+
+/** 제시어 탭의 두 화면(목록 ↔ 글자)을 지금 상태에 맞게 보여 준다. */
+function showEditorView() {
+  const rows = rowsMode();
+  $('#edText').hidden = rows;
+  $('#edWords').hidden = !rows;
+  $('.ed-box').classList.toggle('rows', rows);
+  const vb = $('#edViewBtn');
+  vb.hidden = edKind !== 'words';
+  vb.textContent = rows ? '📝 글자로 한꺼번에 고치기' : '📋 목록으로 고치기';
+  const tx = ED_TEXT[edKind];
+  $('#edHelp').innerHTML = edKind === 'words' && !rows ? tx.helpText : tx.help;
+  if (rows) renderRows();
+}
+
+/** 목록 ↔ 글자 화면 전환. 글자에 쓸 수 없는 줄이 있으면 목록으로 넘어가지 않는다. */
+function toggleEditorView() {
+  if (edKind !== 'words') return;
+  if (edView === 'rows') {
+    edView = 'text';
+  } else {
+    const res = editorCheck();
+    if (res.bad.length) return shakeStatus();
+    edRows = readWords($('#edText').value);
+    edView = 'rows';
+  }
+  showEditorView();
+  editorCheck();
+  focusEditor();
+}
+
+function shakeStatus() {
+  const st = $('#edStatus');
+  st.classList.remove('shake');
+  void st.offsetWidth;
+  st.classList.add('shake');
+}
 
 function editorCheck() {
   const res = EDITS[edKind].check($('#edText').value);
   const st = $('#edStatus');
+  if (rowsMode()) {
+    const bad = badRows();
+    $$('#edRows .ed-row').forEach((el) => el.classList.toggle('bad', bad.has(Number(el.dataset.i))));
+    if (bad.size) {
+      st.className = 'ed-status bad';
+      st.textContent = `⚠️ 쓸 수 없는 제시어가 ${bad.size}개 있어요(빨간 칸). 글자나 숫자가 들어가야 하고, 같은 제시어는 한 번만 쓸 수 있어요.`;
+      return { items: res.items, bad: [...bad].map((i) => edRows[i]) };
+    }
+  }
   const badList = () => `<ul>${res.bad.slice(0, 5).map((x) => `<li>${x.line}번째 줄: “${esc(x.text)}”</li>`).join('')}${res.bad.length > 5 ? `<li>… 외 ${res.bad.length - 5}줄</li>` : ''}</ul>`;
   if (res.bad.length) {
     st.className = 'ed-status bad';
     st.innerHTML = (edKind === 'balance'
       ? `⚠️ 형식이 틀린 줄이 ${res.bad.length}개 있어요. <b>A vs B</b>처럼 가운데에 <b>vs</b>를 넣어 주세요.`
-      : `⚠️ 쓸 수 없는 줄이 ${res.bad.length}개 있어요. 제시어는 <b>${WORD_MAX}자까지</b>, 글자나 숫자가 들어가야 해요.`) + badList();
+      : `⚠️ 쓸 수 없는 줄이 ${res.bad.length}개 있어요. 제시어는 <b>${WORD_MAX}자까지</b>(주제는 ${TOPIC_MAX}자까지), 글자나 숫자가 들어가야 해요. 초성 힌트를 끄려면 <b>제시어 / 초성 끔</b>.`) + badList();
   } else if (res.items.length < EDITS[edKind].min) {
     st.className = 'ed-status bad';
-    st.textContent = edKind === 'balance' ? '⚠️ 질문이 하나도 없어요. 한 줄에 하나씩 적어 주세요.' : `⚠️ 제시어가 ${EDITS.words.min}개 이상 필요해요. 한 줄에 하나씩 적어 주세요.`;
+    st.textContent = edKind === 'balance' ? '⚠️ 질문이 하나도 없어요. 한 줄에 하나씩 적어 주세요.' : `⚠️ 제시어가 ${EDITS.words.min}개 이상 필요해요.${rowsMode() ? '' : ' 한 줄에 하나씩 적어 주세요.'}`;
   } else if (edKind === 'balance') {
     st.className = 'ed-status ok';
     st.textContent = `✅ 질문 ${res.items.length}개 · 참가자는 입장할 때 ${res.items.length}개를 모두 골라요`
@@ -1737,24 +1929,36 @@ function editorCheck() {
       + (res.long ? ` · 글자가 긴 질문 ${res.long}개는 TV에서 글씨가 작아져요` : '');
   } else {
     st.className = 'ed-status ok';
-    st.textContent = `✅ 제시어 ${res.items.length}개`
+    const list = readWords($('#edText').value);
+    const nTopic = new Set(list.map((x) => x.topic).filter(Boolean)).size;
+    const nNoTopic = list.filter((x) => !x.topic).length;
+    const nOff = list.filter((x) => !x.hint).length;
+    st.textContent = `✅ 제시어 ${res.items.length}개 · 주제 ${nTopic}가지`
+      + (nNoTopic ? ` · 주제 없는 제시어 ${nNoTopic}개` : '')
+      + ` · 초성 힌트 끔 ${nOff}개`
       + (res.items.length < 20 ? ' · 20개보다 적으면 한 판 더 할 때 같은 제시어가 다시 나올 수 있어요' : '');
   }
   return res;
 }
 
-const editorDirty = () => $('#edText').value !== $('#edText').dataset.orig;
+const editorDirty = () => (edKind === 'words'
+  ? wordsCanon($('#edText').value) !== $('#edText').dataset.orig
+  : $('#edText').value !== $('#edText').dataset.orig);
 
 /** 편집 칸에 지금 탭(밸런스 질문·제시어)의 목록을 채운다. */
 function loadEditorTab() {
   const ta = $('#edText');
   const tx = ED_TEXT[edKind];
   ta.value = textOf(edKind);
-  ta.dataset.orig = ta.value;
+  ta.dataset.orig = edKind === 'words' ? wordsCanon(ta.value) : ta.value;
   ta.placeholder = tx.placeholder;
   ta.scrollTop = 0;
   $('#edTitle').textContent = tx.title;
-  $('#edHelp').innerHTML = tx.help;
+  edView = 'rows';
+  if (edKind === 'words') edRows = readWords(ta.value);
+  $('#edNewWord').value = '';
+  showEditorView();
+  $('#edRows').scrollTop = 0;
   $('.ed-box').setAttribute('aria-label', tx.name + ' 편집');
   $$('#edTabs button').forEach((b) => b.classList.toggle('on', b.dataset.v === edKind));
   const n = edKind === 'balance' ? answeredCount() : 0;
@@ -1774,6 +1978,7 @@ function openEditor(kind) {
 
 /** 편집 칸에 초점을 주되, 목록의 맨 위가 보이게 한다. */
 function focusEditor() {
+  if (rowsMode()) return $('#edNewWord').focus();
   const ta = $('#edText');
   ta.focus();
   ta.setSelectionRange(0, 0);
@@ -1812,12 +2017,12 @@ function saveEditor() {
   const ta = $('#edText');
   const res = editorCheck();
   if (res.bad.length || res.items.length < EDITS[edKind].min) {
-    // 틀린 줄이 있으면 저장하지 않고, 첫 번째 틀린 줄을 선택해 보여 준다.
-    const st = $('#edStatus');
-    st.classList.remove('shake');
-    void st.offsetWidth;
-    st.classList.add('shake');
-    if (res.bad.length) {
+    // 틀린 줄이 있으면 저장하지 않고, 첫 번째 틀린 줄(칸)을 선택해 보여 준다.
+    shakeStatus();
+    if (rowsMode()) {
+      const el = $('#edRows .ed-row.bad .ed-w');
+      if (el) { el.scrollIntoView({ block: 'center' }); el.focus(); }
+    } else if (res.bad.length) {
       const lines = ta.value.split('\n');
       const start = lines.slice(0, res.bad[0].line - 1).join('\n').length + (res.bad[0].line > 1 ? 1 : 0);
       ta.focus();
@@ -1835,7 +2040,8 @@ function saveEditor() {
   const all = loadCustom(edKind);
   const text = ta.value.trim();
   // 기본 목록과 똑같으면 따로 저장하지 않는다(나중에 기본 목록이 바뀌면 따라가게).
-  if (text === EDITS[edKind].defaults[G.settings.mode]) delete all[G.settings.mode];
+  const def = EDITS[edKind].defaults[G.settings.mode];
+  if (edKind === 'words' ? wordsCanon(text) === wordsCanon(def) : text === def) delete all[G.settings.mode];
   else all[G.settings.mode] = text;
   try {
     localStorage.setItem(EDITS[edKind].key, JSON.stringify(all));
@@ -1855,12 +2061,40 @@ function resetEditor() {
   try { localStorage.setItem(EDITS[edKind].key, JSON.stringify(all)); } catch { /* 무시 */ }
   applyEdit();
   $('#edText').value = EDITS[edKind].defaults[G.settings.mode];
-  $('#edText').dataset.orig = $('#edText').value;
+  $('#edText').dataset.orig = edKind === 'words' ? wordsCanon($('#edText').value) : $('#edText').value;
+  if (edKind === 'words') { edRows = readWords($('#edText').value); showEditorView(); }
   editorCheck();
   sync();
 }
 
-document.addEventListener('input', (e) => { if (e.target.id === 'edText') editorCheck(); });
+document.addEventListener('input', (e) => {
+  if (e.target.id === 'edText') return editorCheck();
+  // 제시어 목록: 칸을 고칠 때마다 글자 원본에 옮기고 다시 검사한다(칸은 다시 그리지 않아 입력 중인 글자가 유지된다).
+  const row = e.target.closest('#edRows .ed-row');
+  if (!row || !e.target.dataset.f) return;
+  const r = edRows[Number(row.dataset.i)];
+  if (!r) return;
+  if (e.target.dataset.f === 'hint') r.hint = e.target.checked;
+  else r[e.target.dataset.f] = e.target.value.replace(/\s+/g, ' ');
+  rowsToText();
+  editorCheck();
+});
+document.addEventListener('change', (e) => { if (e.target.closest('#edRows') && e.target.dataset.f === 'topic') renderTopics(); });
+document.addEventListener('submit', (e) => {
+  if (e.target.id !== 'edAddForm') return;
+  e.preventDefault();
+  addWords($('#edNewWord').value, $('#edNewTopic').value);
+  $('#edNewWord').value = '';
+  $('#edNewWord').focus();
+});
+// 새 제시어 칸에 여러 줄을 붙여 넣으면 한꺼번에 추가한다.
+document.addEventListener('paste', (e) => {
+  if (e.target.id !== 'edNewWord') return;
+  const text = (e.clipboardData || window.clipboardData).getData('text');
+  if (!/\n/.test(text.trim())) return;
+  e.preventDefault();
+  addWords(text, $('#edNewTopic').value);
+});
 
 // 회사 얘기 카운터: 오른쪽 클릭으로 -1
 document.addEventListener('contextmenu', (e) => {
@@ -1931,7 +2165,7 @@ function init() {
   openPeer();
   setInterval(tick, 200);
   keepAwake();
-  window.__hankyeon = { get G() { return G; }, board, render, sync, balancePool, wordPool, tasteOrder, resetAll, tick }; // 자동 테스트·점검용
+  window.__hankyeon = { get G() { return G; }, board, render, sync, balancePool, wordPool, wordInfo, tasteOrder, resetAll, tick }; // 자동 테스트·점검용
 }
 
 init();

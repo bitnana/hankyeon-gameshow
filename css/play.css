@@ -127,6 +127,15 @@ body.phone {
 .hint i { font-style: normal; width: 1.3em; height: 1.4em; display: grid; place-items: center; background: var(--paper); border-radius: 0.25em; color: var(--walnut); }
 .hint i.sp { background: transparent; width: 0.45em; }
 .hint small { width: 100%; text-align: center; font-family: var(--font-body); font-size: 0.5em; color: var(--terra); }
+.hint small.off { color: var(--walnut-soft); }
+/* 캐치마인드 주제: 답을 적는 동안 계속 크게 */
+.topic { width: 100%; display: flex; align-items: baseline; justify-content: center; gap: 0.6rem; background: var(--terra); color: #fff; border-radius: 1.1rem; padding: 0.45rem 1rem 0.55rem; }
+.topic span { font-size: 0.95rem; font-weight: 700; opacity: 0.85; }
+.topic b { font-family: var(--font-title); font-weight: 400; font-size: 2rem; line-height: 1.2; word-break: keep-all; }
+.choice.word { flex-direction: column; gap: 0.1rem; }
+.choice.word b { font-weight: 400; }
+.choice.word small { font-family: var(--font-body); font-size: 0.9rem; color: var(--terra-dark); }
+.pad-word small { font-family: var(--font-body); font-size: 0.8rem; color: var(--walnut-soft); margin-left: 0.5em; white-space: nowrap; }
 .guess-form { display: flex; gap: 0.5rem; }
 .guess-form .text-input { flex: 1; min-width: 0; font-size: 1.2rem; }
 .guess-form .btn { flex: none; font-size: 1.1rem; padding: 0 1.1em; }

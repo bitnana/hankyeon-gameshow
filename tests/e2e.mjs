@@ -362,6 +362,11 @@ try {
     check(`그림 ${turn + 1}: 고른 제시어가 정답으로 설정`, word === g.draw.turn.choices[1], word);
     await drawer.page.waitForSelector('#pad');
     check(`그림 ${turn + 1}: TV에는 제시어 대신 글자 수만`, !(await host.locator('#drawView').textContent()).includes(word));
+    {
+      const topic = await host.evaluate((w) => window.__hankyeon.wordInfo(w).topic, word);
+      await guessers[0].page.waitForSelector('#guessInput');
+      check(`그림 ${turn + 1}: 주제 "${topic}"가 TV와 답 적는 휴대폰에 표시(정답은 숨김)`, !!topic && (await host.locator('#dvTopic').isVisible()) && (await host.locator('#dvTopic b').textContent()) === topic && (await guessers[0].page.locator('.topic b').textContent()) === topic && !(await guessers[0].page.locator('#app').textContent()).includes(word));
+    }
 
     // 그리기: 마우스 포인터로 집 모양
     const box = await drawer.page.locator('#pad').boundingBox();
@@ -484,7 +489,7 @@ try {
   await waitPhase('menu');
   await scoresMatch('캐치마인드');
   check('전체 모드 제시어는 크리스마스 + 일반 묶음 모두', await host.evaluate(() => {
-    const lines = (t) => t.split('\n').map((x) => x.trim()).filter((x) => x && !x.startsWith('#'));
+    const lines = (t) => t.split('\n').map((x) => x.split('/')[0].trim()).filter((x) => x && !x.startsWith('#') && !x.startsWith('[')); // [주제] 줄과 "/ 초성 끔"은 뺀다
     const pool = window.__hankyeon.wordPool();
     return pool.length === lines(window.HANKYEON_WORDS_XMAS).length + lines(window.HANKYEON_WORDS).length;
   }));

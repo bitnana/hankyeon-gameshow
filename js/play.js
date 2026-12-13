@@ -579,7 +579,7 @@ function viewReveal() {
       : q.mine
         ? '<div class="big-emoji">😵</div><h1>아쉬워요!</h1>'
         : '<div class="big-emoji">⏰</div><h1>답을 내지 못했어요</h1>';
-  return `<div class="center">${qno('그림')}${body}<div class="card"><div class="card-label">정답</div><div class="tmi-a">${esc(q.word)}</div></div>${answerList(q, true)}${tv}</div>`;
+  return `<div class="center">${qno('그림')}${body}<div class="card"><div class="card-label">정답${q.topic ? ` · 주제 ${esc(q.topic)}` : ''}</div><div class="tmi-a">${esc(q.word)}</div></div>${answerList(q, true)}${tv}</div>`;
 }
 
 /** 모두가 적은 답. marks = 정답 공개 뒤(맞힌 사람 ✅ 표시) */
@@ -600,7 +600,7 @@ function viewClosed() {
       <div class="card"><div class="card-label">내가 그린 제시어 (아직 비밀!)</div><div class="tmi-a">${esc(q.word)}</div></div>${tv}</div>`;
   }
   return `<div class="center">${qno('그림')}<div class="big-emoji">⏰</div><h1>그리기 끝!</h1>
-    <div class="card"><div class="card-label">내가 낸 답</div><div class="tmi-a ${q.mine ? '' : 'none'}">${q.mine ? esc(q.mine) : '답을 내지 못했어요'}</div></div>
+    <div class="card"><div class="card-label">내가 낸 답${q.topic ? ` · 주제 ${esc(q.topic)}` : ''}</div><div class="tmi-a ${q.mine ? '' : 'none'}">${q.mine ? esc(q.mine) : '답을 내지 못했어요'}</div></div>
     <p class="sub">곧 모두의 답을 공개해요. 맞았는지는 그다음에!</p>${tv}</div>`;
 }
 
@@ -608,6 +608,7 @@ function viewClosed() {
 function viewAnswers() {
   const q = S.q;
   return `<div class="center">${qno('그림')}<div class="big-emoji">🗣️</div><h1>모두의 답 공개!</h1>
+    ${topicCard(q)}
     ${answerList(q, false) || '<p class="sub">답을 낸 사람이 없어요</p>'}
     <p class="sub">${q.isDrawer ? '정답은 아직 비밀! 🤫' : '정답은 곧 공개돼요 🥁'}</p>${tv}</div>`;
 }
@@ -619,8 +620,11 @@ function viewPick() {
   }
   return `<div class="vote">${qno('그림')}<h1>🖌️ 내가 그릴 차례! ${sec}</h1>
     <p class="guide">그릴 제시어를 하나 골라 주세요. 다른 사람에게 보여 주면 안 돼요!</p>
-    ${(q.choices || []).map((w, i) => `<button class="choice word" data-act="pick" data-i="${i}">${esc(w)}</button>`).join('')}</div>`;
+    ${(q.choices || []).map((w, i) => `<button class="choice word" data-act="pick" data-i="${i}"><b>${esc(w)}</b>${(q.topics || [])[i] ? `<small>주제 · ${esc(q.topics[i])}</small>` : ''}</button>`).join('')}</div>`;
 }
+
+/** 주제: 답을 적는 동안 계속 크게 보여 준다(정답은 숨긴 채로). */
+const topicCard = (q) => (q.topic ? `<div class="topic"><span>주제</span><b>${esc(q.topic)}</b></div>` : '');
 
 function hintBoxes(text) {
   return [...String(text || '')].map((ch) => (ch === ' ' ? '<i class="sp"></i>' : `<i>${esc(ch)}</i>`)).join('');
@@ -630,7 +634,7 @@ function viewDrawing() {
   const q = S.q;
   if (q.isDrawer) {
     return `<div class="pad-wrap">
-      <div class="pad-head"><span class="pad-word">${esc(q.word)}</span><span class="pad-meta"><span data-bind="nsent"></span>${sec}</span></div>
+      <div class="pad-head"><span class="pad-word">${esc(q.word)}${q.topic ? `<small>${esc(q.topic)}</small>` : ''}</span><span class="pad-meta"><span data-bind="nsent"></span>${sec}</span></div>
       <div class="pad-canvas"><canvas id="pad"></canvas></div>
       <div class="tools">
         <div class="tool-row colors">${COLORS.map((c, i) => `<button class="swatch" data-act="color" data-i="${i}" style="--c:${c}" aria-label="${COLOR_NAMES[i]}"></button>`).join('')}
@@ -646,6 +650,7 @@ function viewDrawing() {
   }
   // 맞히는 사람: 답을 내도 맞았는지는 알려 주지 않는다. 그리기가 끝나기 전까지 몇 번이든 바꿀 수 있다.
   return `<div class="vote guess">${qno('그림')}<h1><b>${esc(q.drawer)}</b>님의 그림은? ${sec}</h1>
+    ${topicCard(q)}
     <div class="hint" data-bind="hint"></div>
     <form id="guessForm" class="guess-form">
       <input id="guessInput" class="text-input" maxlength="24" autocomplete="off" autocapitalize="off" autocorrect="off" enterkeyhint="send" placeholder="답을 입력하세요">
@@ -736,7 +741,7 @@ function update() {
   const set = (name, fn) => { const el = $(`[data-bind="${name}"]`, app); if (el) fn(el); };
   set('tcards', (el) => { const html = tasteCards(q.cards); if (el.dataset.html !== html) { el.dataset.html = html; el.innerHTML = html; } });
   set('players', (el) => { el.innerHTML = S.players.map((p) => `<span class="chip ${p.done ? 'on' : ''} ${p.on ? '' : 'dim'}">${esc(p.name)}${p.done ? ' ✓' : ' ✍️'}</span>`).join(''); });
-  set('hint', (el) => { el.innerHTML = hintBoxes(q.hint) + (q.hintOn ? '<small>초성 힌트!</small>' : ''); });
+  set('hint', (el) => { el.innerHTML = hintBoxes(q.hint) + (q.hintOn ? '<small>초성 힌트!</small>' : q.noHint ? '<small class="off">초성 힌트 없는 문제예요</small>' : ''); });
   set('nsent', (el) => { el.textContent = q.nGuessers ? `✏️ 제출 ${q.nSent}/${q.nGuessers}명 ` : ''; });
   set('sendlabel', (el) => { el.textContent = q.mine ? '바꾸기' : '보내기'; });
   set('mine', (el) => {
