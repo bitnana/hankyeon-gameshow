@@ -127,6 +127,32 @@ try {
     check('"게임 고르기" 화면으로 가는 버튼도 남아 있음', btns[2].shown && btns[2].text === '게임 고르기 ▶');
     check('초성 힌트 설정: "15초 남으면" / "끄기"', (await host.locator('[data-k="hint"]').allTextContents()).join('|') === '15초 남으면|끄기' && (await G()).settings.hint === true);
   }
+  {
+    // 그림 시간: 기본 60초, 관리자가 80·100초로 바꿀 수 있다
+    const drawSet = () => host.evaluate(() => ({ sec: window.__hankyeon.G.settings.drawSec, btns: [...document.querySelectorAll('[data-k="drawSec"]')].map((b) => b.textContent).join('|'), on: [...document.querySelectorAll('[data-k="drawSec"].on')].map((b) => b.textContent).join('|') }));
+    let d = await drawSet();
+    check('그림 시간 기본값 60초(60·80·100초 중 "60초"가 켜져 있음)', d.sec === 60 && d.btns === '60초|80초|100초' && d.on === '60초', `${d.sec}초`);
+    await host.click(`[data-act="set"][data-k="drawSec"][data-v='100']`);
+    d = await drawSet();
+    check('관리자가 그림 시간을 100초로 바꿀 수 있음', d.sec === 100 && d.on === '100초');
+    await host.reload();
+    await waitHost(() => window.__hankyeon && window.__hankyeon.G.phase === 'lobby');
+    d = await drawSet();
+    check('직접 고른 그림 시간은 TV를 새로고침해도 그대로(100초)', d.sec === 100 && d.on === '100초' && (await G()).code === code);
+    // 기본값이 80초이던 때 저장된 방(표시 없음)은 새 기본값 60초로 한 번 맞춘다
+    await host.evaluate(() => { const g = window.__hankyeon.G; g.settings.drawSec = 80; delete g.setV; window.__hankyeon.sync(); });
+    await host.reload();
+    await waitHost(() => window.__hankyeon && window.__hankyeon.G.phase === 'lobby');
+    d = await drawSet();
+    check('예전 기본값(80초)으로 저장돼 있던 방 → 새 기본값 60초로', d.sec === 60 && d.on === '60초' && (await G()).code === code);
+    await host.click(`[data-act="set"][data-k="drawSec"][data-v='80']`);
+    await host.reload();
+    await waitHost(() => window.__hankyeon && window.__hankyeon.G.phase === 'lobby');
+    d = await drawSet();
+    check('그 뒤에 고른 80초는 다시 60초로 바뀌지 않음', d.sec === 80 && d.on === '80초');
+    await host.click(`[data-act="set"][data-k="drawSec"][data-v='60']`);
+    check('다시 60초로', (await drawSet()).sec === 60);
+  }
   check('"밸런스 질문 수" 설정 없음(질문을 전부 씀)', (await host.locator('[data-k="balanceCount"]').count()) === 0 && !(await host.locator('#settings').textContent()).includes('질문 수'));
   check('크리스마스 모드 설정에 TMI 항목 없음', (await host.locator('[data-k="tmiPer"]').count()) === 0);
   check('전구 줄·눈 꾸밈 표시', await host.evaluate(() => getComputedStyle(document.querySelector('#layout'), '::before').backgroundImage.includes('svg') && document.querySelectorAll('#snow i').length > 10 && getComputedStyle(document.querySelector('#snow')).display !== 'none'));
@@ -759,6 +785,10 @@ try {
     const word = g.draw.turn.word;
     usedWords.push(word);
     await drawer.page.waitForSelector('#pad');
+    {
+      const left = await host.evaluate(() => { const x = window.__hankyeon.G; return { total: x.totalMs, rem: x.deadline - Date.now(), clock: document.querySelector('#clock') ? document.querySelector('#clock').textContent.trim() : '' }; });
+      check(`그림 ${turn + 1}: 그리는 시간 60초(기본값)`, left.total === 60000 && left.rem <= 60000 && left.rem > 50000 && g.settings.drawSec === 60, `남은 시간 ${(left.rem / 1000).toFixed(1)}초`);
+    }
     check(`그림 ${turn + 1}: TV에는 제시어 대신 글자 수만`, word === choices[1] && !(await host.locator('#drawView').textContent()).includes(word));
 
     // 그리기: 트리 모양
@@ -797,10 +827,10 @@ try {
 
     if (turn === 0) {
       // 초성 힌트는 시간 비율이 아니라 "남은 시간 15초"에 나온다
-      await host.evaluate(() => { window.__hankyeon.G.deadline = Date.now() + 30000; }); // 80초 중 30초 남음(절반 아래)
+      await host.evaluate(() => { window.__hankyeon.G.deadline = Date.now() + 25000; }); // 60초 중 25초 남음(절반 아래)
       await sleep(1200);
       let tv = await tvDraw();
-      check('초성 힌트: 시간이 절반 아래(30초 남음)여도 아직 안 보임', !(await G()).draw.turn.hintOn && !tv.label.includes('초성') && tv.hint !== (await chosungOf(word)), tv.label);
+      check('초성 힌트: 시간이 절반 아래(25초 남음)여도 아직 안 보임', !(await G()).draw.turn.hintOn && !tv.label.includes('초성') && tv.hint !== (await chosungOf(word)), tv.label);
       await host.evaluate(() => { window.__hankyeon.G.deadline = Date.now() + 16300; });
       await sleep(500);
       const early = (await G()).draw.turn.hintOn; // 15초보다 조금 더 남았을 때
@@ -1217,6 +1247,7 @@ try {
     const after = await G();
     check('리셋(TV): 참가자·취향·밸런스 답·점수·진행 기록이 비워지고 대기 화면으로', after.phase === 'lobby' && after.players.length === 0 && !after.played && after.round === 0 && Object.keys(after.counts).length === 0 && after.balShown.length === 0 && after.usedWords.length === 0 && after.tasteOrder.length === 0 && after.balance === null && after.draw === null && (await host.locator('#playerCount').textContent()).startsWith('0/') && (await host.locator('.slot.ready').count()) === 0 && !(await host.locator('#confirm').isVisible()));
     check('리셋(TV): 방 코드·QR·참가 주소는 그대로', after.code === before.code && (await host.locator('#code').textContent()) === before.code && (await host.locator('#qr').innerHTML()) === beforeQr && (await host.locator('#joinUrl').textContent()) === beforeUrl);
+    check('리셋 뒤에도 그림 시간은 60초', after.settings.drawSec === 60 && (await host.locator('[data-k="drawSec"].on').textContent()) === '60초');
     check('리셋(TV): 설정과 고친 밸런스 질문·제시어는 유지', JSON.stringify(after.settings) === JSON.stringify(before.settings) && (await pool()).map((q) => q.a).join(',') === '산타,눈사람,트리' && (await words()).length === 4 && (await host.locator('#editBalanceBtn').textContent()).includes('3개 · 직접 고침'));
     check('리셋 회차(epoch)가 바뀜', !!after.epoch && after.epoch !== before.epoch);
     await shot(host, '06-tv-reset-done');

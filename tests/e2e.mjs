@@ -360,6 +360,7 @@ try {
     g = await G();
     const word = g.draw.turn.word;
     check(`그림 ${turn + 1}: 고른 제시어가 정답으로 설정`, word === g.draw.turn.choices[1], word);
+    if (turn === 0) check('그리는 시간 기본값 60초', g.settings.drawSec === 60 && g.totalMs === 60000 && g.deadline - g.savedAt <= 60000, `${g.totalMs / 1000}초`);
     await drawer.page.waitForSelector('#pad');
     check(`그림 ${turn + 1}: TV에는 제시어 대신 글자 수만`, !(await host.locator('#drawView').textContent()).includes(word));
     {

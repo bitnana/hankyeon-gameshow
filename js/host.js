@@ -62,6 +62,8 @@ const META_XMAS = {
   balance: { emoji: '🥂' },
   draw: { title: '크리스마스 캐치마인드', emoji: '☃️' },
 };
+const DRAW_SEC_DEFAULT = 60; // 그림 그리는 시간 기본값(초). 로비 설정에서 60·80·100초로 바꿀 수 있다
+const SETTINGS_V = 2; // 설정 기본값 판. 2: 그림 시간 기본 60초(예전 기본 80초)
 const SETTINGS = [
   { k: 'tmiPer', label: 'TMI 문제', opts: [[1, '1인당 1개'], [2, '1인당 2개']], only: 'full' },
   { k: 'drawSec', label: '그림 시간', opts: [[60, '60초'], [80, '80초'], [100, '100초']] },
@@ -94,7 +96,8 @@ function freshState(code) {
     v: 2, code, nextId: 1,
     epoch: newEpoch(), // 휴대폰에 저장된 값과 다르면 그 휴대폰은 옛 기록을 지우고 처음부터 입장한다
     phase: 'lobby', stage: null,
-    settings: { mode: 'xmas', tmiPer: 2, drawSec: 80, laps: 1, hint: true, work: false, sound: true },
+    setV: SETTINGS_V,
+    settings: { mode: 'xmas', tmiPer: 2, drawSec: DRAW_SEC_DEFAULT, laps: 1, hint: true, work: false, sound: true },
     players: [], // { id, key, name, score, connected, tastes: [취향 3개], bal: {질문: 'a'|'b'}, profile, work }
     balance: null, tmi: null, lie: null, draw: null,
     deadline: null, totalMs: 0,
@@ -2145,6 +2148,12 @@ function init() {
       G.deadline = null;
     }
     if (!MODES[G.settings.mode]) G.settings.mode = 'xmas';
+    if (G.setV !== SETTINGS_V) {
+      // 기본값이 80초이던 때 저장된 방: 그림 시간을 새 기본값(60초)으로 한 번만 맞춘다. 그 뒤에 로비에서 고른 값은 그대로 둔다.
+      if (G.settings.drawSec === 80) G.settings.drawSec = DRAW_SEC_DEFAULT;
+      G.setV = SETTINGS_V;
+    }
+    if (!SETTINGS.find((s) => s.k === 'drawSec').opts.some(([v]) => v === G.settings.drawSec)) G.settings.drawSec = DRAW_SEC_DEFAULT;
     G.counts = G.counts || {};
     G.balShown = G.balShown || [];
     G.tasteOrder = G.tasteOrder || [];
