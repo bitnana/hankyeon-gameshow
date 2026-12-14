@@ -1,13 +1,14 @@
 // 한켠 게임쇼 · 참가자(휴대폰) 화면
 // 방장(TV)이 보내 주는 상태(state)에 맞춰 화면을 그리고, 누른 것을 방장에게 보낸다.
 // 입장 순서(고정): 이름 → 내 취향 3개 → 밸런스 질문 전부 → (전체 모드만 소개) → 대기 → 게임
-import { $, $$, esc, parseLines, cleanText, shuffle, peerId, newPeer, keepAwake, letItSnow, flySanta } from './common.js';
+import { $, $$, esc, parseLines, cleanText, shuffle, peerId, newPeer, keepAwake, letItSnow, flySanta, YEAR_MAX } from './common.js';
 import { Board, COLORS, COLOR_NAMES, ERASER, SIZE } from './board.js';
 
 const TMI_POOL = parseLines(window.HANKYEON_TMI);
 const ME_KEY = 'hankyeon-me-v1';
 const DRAFT_KEY = 'hankyeon-draft-v1';
 const TASTE_KEY = 'hankyeon-tastes-v1';
+const YEAR_KEY = 'hankyeon-year-v1'; // '올해 있었던 일'에 쓰는 중인 글자
 const NOTE_KEY = 'hankyeon-note-v1'; // 관리자가 리셋해서 첫 화면으로 돌아왔다는 안내(한 번만 보여 준다)
 const TMI_COUNT = 5;
 const TASTE_MAX = 14;
@@ -34,7 +35,7 @@ function randomKey() {
 
 /** 휴대폰에 저장해 둔 이름·취향·소개를 모두 지운다. */
 function wipeSaved() {
-  for (const k of [ME_KEY, DRAFT_KEY, TASTE_KEY]) {
+  for (const k of [ME_KEY, DRAFT_KEY, TASTE_KEY, YEAR_KEY]) {
     try { localStorage.removeItem(k); } catch { /* 저장이 막힌 브라우저면 넘어간다 */ }
   }
 }
@@ -66,6 +67,12 @@ if (!tasteDraft || !Array.isArray(tasteDraft.list) || tasteDraft.list.length !==
 const saveTastes = () => writeJson(TASTE_KEY, tasteDraft);
 const tasteList = () => tasteDraft.list.map((x) => cleanText(x, TASTE_MAX));
 const tasteCount = () => tasteList().filter(Boolean).length;
+
+// 올해 있었던 일(쓰는 중인 글자를 휴대폰에 남겨 새로고침해도 이어 쓴다). filled: 방장이 알고 있는 내 목록으로 칸을 채웠는지
+let yearDraft = readJson(YEAR_KEY);
+if (!yearDraft || !Array.isArray(yearDraft.list) || Date.now() - yearDraft.at > 24 * 3600e3) yearDraft = { at: Date.now(), list: [], room: '' };
+const saveYear = () => writeJson(YEAR_KEY, yearDraft);
+const yearList = (max) => Array.from({ length: max }, (_, i) => cleanText(yearDraft.list[i], YEAR_MAX)).filter(Boolean);
 
 // ───────────────────────── 상태 ─────────────────────────
 let mode = 'form'; // 'form' 이름 입력 | 'live' 방에 연결(시도) 중
@@ -660,6 +667,40 @@ function viewDrawing() {
     <p class="guide">📺 그림은 TV에 나와요. 모두의 답과 정답은 그리기가 끝난 뒤에 공개돼요. 띄어쓰기는 틀려도 괜찮아요.</p></div>`;
 }
 
+/** 올해 있었던 일 · 적기: 칸 여러 개(관리자가 정한 개수까지). 하나 이상 적으면 보낼 수 있고, 보낸 뒤에도 고쳐서 다시 보낸다. */
+function viewYearWrite() {
+  const q = S.q;
+  // 이 방에서 쓰던 글자가 없으면 방장이 알고 있는 내 목록으로 채운다(새로고침·다른 휴대폰으로 다시 들어온 경우).
+  if (yearDraft.room !== room || !yearDraft.list.some((x) => cleanText(x, YEAR_MAX))) {
+    yearDraft = { at: Date.now(), list: [...(q.mine || [])], room };
+    saveYear();
+  }
+  return `<div class="profile year">
+    <h1>올해 있었던 일 🗓️</h1>
+    <p class="year-q">${esc(q.prompt)}</p>
+    <form id="yearForm" class="stack">
+      ${Array.from({ length: q.max }, (_, i) => `
+      <div class="taste-field year-field"><i>${i + 1}</i>
+        <textarea class="text-input" data-year="${i}" rows="2" maxlength="${YEAR_MAX}" enterkeyhint="${i < q.max - 1 ? 'next' : 'done'}" placeholder="${i === 0 ? '예) 처음으로 마라톤 완주' : '더 있으면 적어 주세요(선택)'}" aria-label="올해 있었던 일 ${i + 1}">${esc(yearDraft.list[i] || '')}</textarea>
+      </div>`).join('')}
+      <p class="guide">📺 <b>전체 공개</b> 때 이름을 가리고 TV에 나와요. 누가 적었는지 맞혀 볼 거예요! (${q.max}개까지 · 한 칸에 ${YEAR_MAX}자까지)</p>
+      <div data-bind="yearSent"></div>
+      <button id="yearGo" class="btn btn-primary btn-block">보내기</button>
+    </form>
+  </div>`;
+}
+
+/** 올해 있었던 일 · 전체 공개: TV를 보게 하고, 내가 적은 항목이 공개됐는지만 보여 준다. */
+function viewYearBoard() {
+  return `<div class="center">
+    <div class="big-emoji">🗓️</div>
+    <h1>누구의 한 해일까?</h1>
+    <p class="sub">TV에 모두가 적은 일이 공개됐어요.<br>누가 적었는지 맞혀 보세요!</p>
+    ${tv}
+    <div class="year-mine" data-bind="yearMine"></div>
+  </div>`;
+}
+
 /** 마무리: 순위·시상 없이 인사만 */
 function viewEnd() {
   return `<div class="center end">
@@ -698,6 +739,8 @@ function currentView() {
     case 'closed': return [['closed', q.n, q.isDrawer].join(':'), viewClosed];
     case 'answers': return [['answers', q.n].join(':'), viewAnswers];
     case 'end': return ['end', viewEnd];
+    case 'write': return [['write', q.no, q.max].join(':'), viewYearWrite];
+    case 'board': return ['board:' + q.no, viewYearBoard];
     default: return ['resume', viewResume];
   }
 }
@@ -742,6 +785,23 @@ function update() {
   set('tcards', (el) => { const html = tasteCards(q.cards); if (el.dataset.html !== html) { el.dataset.html = html; el.innerHTML = html; } });
   set('players', (el) => { el.innerHTML = S.players.map((p) => `<span class="chip ${p.done ? 'on' : ''} ${p.on ? '' : 'dim'}">${esc(p.name)}${p.done ? ' ✓' : ' ✍️'}</span>`).join(''); });
   set('hint', (el) => { el.innerHTML = hintBoxes(q.hint) + (q.hintOn ? '<small>초성 힌트!</small>' : q.noHint ? '<small class="off">초성 힌트 없는 문제예요</small>' : ''); });
+  set('yearSent', (el) => {
+    const n = (q.mine || []).length;
+    const html = n
+      ? `<div class="sent-card"><span class="sent-tag">✅ ${n}개 보냈어요 <small>(고쳐서 다시 보낼 수 있어요)</small></span></div>`
+      : '<p class="sent-none">아직 보내지 않았어요</p>';
+    if (el.dataset.html !== html) { el.dataset.html = html; el.innerHTML = html; }
+    const go = $('#yearGo');
+    if (go && !go.dataset.busy) go.textContent = n ? '고쳐서 다시 보내기' : '보내기';
+  });
+  set('yearMine', (el) => {
+    const list = q.mine || [];
+    const html = list.length
+      ? `<div class="card"><div class="card-label">내가 적은 일 · TV 이름 공개 ${list.filter((x) => x.shown).length}/${list.length}</div>
+        <ul class="year-list">${list.map((x) => `<li class="${x.shown ? 'open' : ''}"><span>${esc(x.text)}</span><em>${x.shown ? '🎉 공개됐어요' : '🤫 아직 비밀'}</em></li>`).join('')}</ul></div>`
+      : '<p class="sub">이번에는 적은 일이 없어요.</p>';
+    if (el.dataset.html !== html) { el.dataset.html = html; el.innerHTML = html; }
+  });
   set('nsent', (el) => { el.textContent = q.nGuessers ? `✏️ 제출 ${q.nSent}/${q.nGuessers}명 ` : ''; });
   set('sendlabel', (el) => { el.textContent = q.mine ? '바꾸기' : '보내기'; });
   set('mine', (el) => {
@@ -967,6 +1027,13 @@ app.addEventListener('input', (e) => {
     go.textContent = tasteLabel(n, !!(S && S.you.tastes));
     return;
   }
+  if (t.dataset.year !== undefined) {
+    yearDraft.list[Number(t.dataset.year)] = t.value.replace(/\n/g, ' ');
+    yearDraft.at = Date.now();
+    yearDraft.room = room;
+    saveYear();
+    return;
+  }
   if (t.dataset.tmi !== undefined) draft.a[Number(t.dataset.tmi)] = t.value;
   else if (t.dataset.lie !== undefined) draft.s[Number(t.dataset.lie)] = t.value;
   else return;
@@ -976,6 +1043,15 @@ app.addEventListener('input', (e) => {
 
 // 취향 칸에서 엔터(다음)를 누르면 다음 칸으로 넘어간다.
 app.addEventListener('keydown', (e) => {
+  // 올해 있었던 일: 칸 안에서 엔터는 줄바꿈 대신 다음 칸(마지막 칸이면 보내기)
+  const y = e.target.dataset && e.target.dataset.year;
+  if (e.key === 'Enter' && y !== undefined && !e.isComposing) {
+    e.preventDefault();
+    const nextEl = $(`[data-year="${Number(y) + 1}"]`);
+    if (nextEl) nextEl.focus();
+    else $('#yearForm').requestSubmit();
+    return;
+  }
   const i = e.target.dataset && e.target.dataset.taste;
   if (e.key !== 'Enter' || i === undefined || e.isComposing) return;
   const nextEl = $(`[data-taste="${Number(i) + 1}"]`);
@@ -1026,6 +1102,18 @@ app.addEventListener('submit', (e) => {
     go.disabled = true;
     go.textContent = '보내는 중…';
     if (tasteEditing) { tasteEditing = false; render(); }
+  } else if (id === 'yearForm') {
+    const list = yearList(S.q.max);
+    if (!list.length) {
+      $('[data-year="0"]').focus();
+      return toast('하나 이상 적어 주세요.');
+    }
+    if (!send({ t: 'year', list })) return toast('연결을 확인하는 중이에요. 잠시 뒤 다시 눌러 주세요.');
+    const go = $('#yearGo');
+    go.dataset.busy = '1';
+    go.textContent = '보내는 중…';
+    setTimeout(() => { delete go.dataset.busy; update(); }, 600);
+    if (navigator.vibrate) navigator.vibrate(40);
   } else if (id === 'guessForm') {
     const input = $('#guessInput');
     const text = cleanText(input.value, 24);

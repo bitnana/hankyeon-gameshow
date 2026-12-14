@@ -42,9 +42,10 @@
           <div id="lobbyPlayers" class="lobby-players"></div>
           <div id="settings" class="settings"></div>
           <div class="lobby-actions">
-            <!-- 크리스마스 모드: 게임마다 시작 버튼. 전체 모드: '게임쇼 시작' 하나(#startBtn) -->
+            <!-- 크리스마스 모드: 게임마다 시작 버튼(밸런스·캐치마인드·올해 있었던 일). 전체 모드: '게임쇼 시작' 하나(#startBtn) -->
             <button id="startBalBtn" class="btn btn-primary btn-game" data-act="start-game" data-v="balance" disabled>🥂 밸런스 게임 시작</button>
             <button id="startDrawBtn" class="btn btn-primary btn-game" data-act="start-game" data-v="draw" disabled>☃️ 캐치마인드 시작</button>
+            <button id="startYearBtn" class="btn btn-primary btn-game" data-act="start-game" data-v="year" disabled>🗓️ 올해 있었던 일 시작</button>
             <span class="la-break"></span>
             <button id="startBtn" class="btn btn-ghost" data-act="start" disabled>게임 고르기 ▶</button>
             <button class="btn btn-reset" data-act="reset">🔄 참가자 전체 리셋</button>
@@ -109,7 +110,7 @@
     <div class="cf-box" role="alertdialog" aria-labelledby="cfTitle" aria-describedby="cfText">
       <div class="cf-emoji">🔄</div>
       <h2 id="cfTitle">참가자 전체 리셋</h2>
-      <p id="cfText" class="cf-text">참가자·취향·밸런스 답·점수가 모두 지워지고<br>모두 처음부터 다시 입장해요.</p>
+      <p id="cfText" class="cf-text">참가자·취향·밸런스 답·올해 있었던 일·점수가 모두 지워지고<br>모두 처음부터 다시 입장해요.</p>
       <p id="cfSub" class="cf-sub"></p>
       <div class="cf-btns">
         <button id="cfNo" class="btn btn-ghost" data-act="cf-no">취소</button>
@@ -135,7 +136,7 @@
     </div>
   </div>
 
-  <!-- 문항 편집: 밸런스 질문 · 캐치마인드 제시어 (로비에서만 열림) -->
+  <!-- 문항 편집: 밸런스 질문 · 캐치마인드 제시어 · 올해 있었던 일 질문 문구 (로비에서만 열림) -->
   <div id="editor" hidden>
     <div class="ed-box" role="dialog" aria-label="문항 편집">
       <div class="ed-head">
@@ -145,6 +146,7 @@
         <span id="edTabs" class="seg ed-tabs">
           <button data-act="ed-tab" data-v="balance">밸런스 질문</button>
           <button data-act="ed-tab" data-v="words">캐치마인드 제시어</button>
+          <button data-act="ed-tab" data-v="year">올해 있었던 일</button>
         </span>
       </div>
       <p id="edHelp" class="ed-help"></p>

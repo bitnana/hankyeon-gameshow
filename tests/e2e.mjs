@@ -140,6 +140,7 @@ try {
 
   // ───────── 1. 게임 고르기 + 밸런스 게임 ─────────
   step('1. 게임 고르기 → 밸런스 게임');
+  check('전체 모드 로비에는 크리스마스 전용 "올해 있었던 일"(시작 버튼·설정·문항 편집)이 없음', !(await host.locator('#startYearBtn').isVisible()) && (await host.locator('[data-k="yearMax"]').count()) === 0 && (await host.locator('#editYearBtn').count()) === 0);
   await host.click('#startBtn');
   await waitPhase('menu');
   {

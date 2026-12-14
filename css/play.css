@@ -251,6 +251,20 @@ body.drawing-mode #app { padding: 0.5rem 0.6rem calc(env(safe-area-inset-bottom)
 .tcard.me li { background: var(--paper); }
 .tcard-wait { margin: 0.4rem 0 0; font-family: var(--font-serif); color: var(--walnut-soft); }
 
+/* 올해 있었던 일: 적기(칸 여러 개) · 전체 공개 중 내 항목 */
+.year { gap: 0.8rem; }
+.year-q { font-family: var(--font-title); font-size: 1.35rem; line-height: 1.4; color: var(--walnut-dark); background: var(--paper); border-radius: 1rem; border-left: 0.4rem solid var(--terra); padding: 0.7rem 0.9rem; word-break: keep-all; }
+.year-field { align-items: flex-start; }
+.year-field i { margin-top: 0.55rem; }
+.year-field .text-input { font-size: 1.1rem; line-height: 1.45; padding: 0.7rem 0.85rem; resize: none; }
+.year-mine { width: 100%; }
+.year-list { list-style: none; margin: 0.3rem 0 0; padding: 0; display: flex; flex-direction: column; gap: 0.4rem; text-align: left; }
+.year-list li { display: flex; flex-direction: column; gap: 0.2rem; background: var(--ivory-2); border-radius: 0.7rem; padding: 0.5em 0.8em; }
+.year-list li span { font-weight: 700; line-height: 1.35; color: var(--walnut-dark); word-break: keep-all; overflow-wrap: anywhere; }
+.year-list li em { font-style: normal; font-size: 0.85rem; color: var(--walnut-soft); }
+.year-list li.open { background: var(--green-soft); }
+.year-list li.open em { color: #2f5b39; font-weight: 700; }
+
 /* ───────── 크리스마스 꾸밈 ───────── */
 .logo.xmas { display: flex; flex-direction: column; align-items: center; gap: 0.5rem; }
 .logo.xmas span { font-size: 1.15rem; }

@@ -39,7 +39,7 @@ body[data-phase='show'] #santa, body[data-phase='vote'] #santa, body[data-phase=
 #main { flex: 1; min-width: 0; padding: 1.4rem 1.8rem; display: flex; }
 #main > section { flex: 1; min-width: 0; min-height: 0; }
 #side { width: 17.5rem; flex: none; background: var(--ivory-2); padding: 1.2rem 1rem; display: flex; flex-direction: column; gap: 0.8rem; }
-body[data-phase='lobby'] #side, body[data-phase='menu'] #side, body[data-phase='tastes'] #side, body[data-phase='end'] #side { display: none; }
+body[data-phase='lobby'] #side, body[data-phase='menu'] #side, body[data-phase='tastes'] #side, body[data-phase='end'] #side, body[data-phase='board'] #side { display: none; }
 
 .side-h { font-size: 1.3rem; color: var(--walnut); }
 #scoreboard { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.35rem; flex: 1; min-height: 0; overflow: hidden; }
@@ -119,6 +119,14 @@ body.xmas .lobby-title::before { content: '🎄 '; }
 #lobbyView.split .lobby-actions { flex-wrap: wrap; gap: 0.55rem 0.8rem; }
 #lobbyView.split .la-break { display: block; flex-basis: 100%; height: 0; }
 .btn-game { flex: 1 1 0; min-width: 0; font-size: 1.7rem; padding: 0.5em 0.6em; white-space: nowrap; }
+/* 시작 버튼이 세 개(밸런스·캐치마인드·올해 있었던 일)면 한 줄에 들어가게 글자를 줄인다 */
+#lobbyView.split .btn-game { font-size: 1.35rem; padding: 0.55em 0.4em; overflow: hidden; text-overflow: ellipsis; }
+.set-label small { font-weight: 400; color: var(--walnut-soft); font-size: 0.85em; }
+/* 크리스마스 모드 로비는 설정 한 줄('올해 있었던 일' 개수)과 시작 버튼 줄이 더 있어서 간격을 조금 줄인다 */
+#lobbyView.split .lobby-right { gap: 0.45rem; }
+#lobbyView.split .slot { height: 4.4rem; }
+#lobbyView.split .settings { gap: 0.15rem 1.6rem; padding: 0.5rem 1.2rem; }
+#lobbyView.split .seg button { padding: 0.25em 0.85em; }
 .start-note { font-size: 1rem; color: var(--walnut-soft); min-height: 1.5em; }
 
 /* ── 단계 안내 ── */
@@ -317,6 +325,9 @@ body.has-work #main { padding-bottom: 4.6rem; }
 .menu-head p { font-family: var(--font-serif); font-size: 1.25rem; color: var(--walnut-soft); margin-top: 0.2rem; }
 .games { flex: 1; min-height: 0; display: grid; gap: 1.4rem; grid-template-columns: repeat(2, minmax(0, 26rem)); justify-content: center; }
 .games.n4 { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1rem; }
+.games.n3 { grid-template-columns: repeat(3, minmax(0, 24rem)); gap: 1.2rem; }
+.games.n3 .gc-emoji { font-size: 4.8rem; }
+.games.n3 .game-card b { font-size: 2.2rem; }
 .game-card { position: relative; border: 0; border-radius: 1.8rem; background: var(--paper); color: var(--walnut-dark); padding: 1.4rem 1.2rem; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.6rem; text-align: center; box-shadow: 0 0.5rem 0 var(--ivory-3), 0 0.8rem 1.6rem rgba(88, 69, 54, 0.14); border-top: 0.6rem solid var(--terra); transition: transform 0.1s ease, box-shadow 0.1s ease; min-height: 0; }
 .game-card:nth-child(even) { border-top-color: var(--walnut); }
 .game-card:hover:not(:disabled) { transform: translateY(-0.25rem); }
@@ -388,6 +399,9 @@ body.has-work #main { padding-bottom: 4.6rem; }
 .ed-help { font-size: 0.98rem; line-height: 1.6; color: var(--walnut); }
 .ed-help b { color: var(--terra-dark); }
 .ed-warn { font-size: 0.95rem; line-height: 1.5; background: var(--terra-soft); color: var(--terra-dark); border-radius: 0.7rem; padding: 0.5rem 0.9rem; font-weight: 700; }
+/* 올해 있었던 일 질문 문구: 한 문장이라 칸을 작게 */
+.ed-box.short { height: auto; }
+.ed-box.short #edText { flex: none; height: 6.5rem; font-size: 1.4rem; }
 #edText { flex: 1; min-height: 0; width: 100%; resize: none; border: 0.15rem solid var(--ivory-3); border-radius: 1rem; background: var(--paper); padding: 0.9rem 1.1rem; font-family: var(--font-body); font-size: 1.15rem; line-height: 1.75; color: var(--walnut-dark); outline: none; }
 #edText:focus { border-color: var(--walnut); }
 /* 제시어: 문제마다 주제·초성 힌트를 고치는 목록 */
@@ -517,8 +531,68 @@ body.xmas #side { padding-top: 2.1rem; }
 body.xmas .brand-mark { background: var(--terra); }
 body.xmas .bal-card.b { background: var(--walnut); }
 body.xmas .dv-banner b, body.xmas .dv-banner em { color: #ffe08a; }
+/* ── 올해 있었던 일 ── */
+/* 적는 중: 질문 + 낸 사람 수 + 사람별 낸 개수(적은 내용은 보이지 않는다) */
+.yw { flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1.4rem; }
+.yw-prompt { max-width: 56rem; text-align: center; font-family: var(--font-title); line-height: 1.3; color: var(--walnut-dark); word-break: keep-all; }
+.yw-prompt.lg { font-size: 3.2rem; }
+.yw-prompt.md { font-size: 2.5rem; }
+.yw-count { font-size: 1.6rem; font-weight: 700; color: var(--walnut); background: var(--paper); border-radius: 999px; padding: 0.35em 1.3em; box-shadow: 0 0.3rem 0.9rem rgba(88, 69, 54, 0.1); }
+.yw-count b { font-family: var(--font-title); font-weight: 400; font-size: 1.4em; color: var(--terra); }
+.yw-count.all { background: var(--green-soft); color: #2f5b39; }
+.yw-list { width: 100%; max-width: 64rem; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.7rem; }
+.yw-who { min-width: 0; background: var(--paper); border-radius: 1rem; padding: 0.6rem 0.9rem; display: flex; flex-direction: column; align-items: center; gap: 0.15rem; border: 0.15rem dashed var(--ivory-3); }
+.yw-who b { max-width: 100%; font-family: var(--font-title); font-weight: 400; font-size: 1.6rem; color: var(--walnut-dark); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.yw-who span { font-size: 1.05rem; color: var(--walnut-soft); }
+.yw-who.sent { border: 0.15rem solid var(--green); background: var(--green-soft); }
+.yw-who.sent span { color: #2f5b39; font-weight: 700; }
+.yw-who.off { opacity: 0.5; }
+.yw-foot { flex: none; display: flex; align-items: center; justify-content: center; gap: 1.2rem; }
+.yw-foot .foot-hint { font-size: 1.4rem; }
+.yw-open { font-size: 1.3rem; padding: 0.5em 1.4em; background: var(--green); color: #fff; box-shadow: 0 0.2em 0 var(--walnut-dark); white-space: nowrap; }
+
+/* 전체 공개: 섞은 목록을 한 화면에(8명 × 3개 = 24개까지 읽기 좋게). 항목을 누르면 쓴 사람 이름이 붙는다 */
+.yb-head { flex-wrap: nowrap; }
+.yb-head h1 { font-size: 2.3rem; }
+.yb-prompt { min-width: 0; flex: 0 1 auto; font-family: var(--font-serif); font-size: 1.1rem; color: var(--walnut-soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.yb-grid { flex: 1; min-height: 0; display: grid; gap: 0.7rem; grid-template-columns: repeat(var(--cols, 4), minmax(0, 1fr)); grid-template-rows: repeat(var(--rows, 6), minmax(0, 1fr)); }
+.yb-card { min-width: 0; min-height: 0; overflow: hidden; cursor: pointer; user-select: none; background: var(--paper); border-radius: 1rem; border-left: 0.45rem solid var(--terra); padding: 0.45rem 0.8rem 0.45rem 0.9rem; display: flex; flex-direction: column; gap: 0.25rem; box-shadow: 0 0.3rem 0.9rem rgba(88, 69, 54, 0.12); }
+.yb-card.alt { border-left-color: var(--walnut); }
+.yb-card.open { border-left-color: var(--green); background: #fbfdf8; }
+.yb-card.flip { animation: tt-flip 0.5s ease both; }
+.yb-card p { flex: 1; min-height: 0; display: flex; align-items: center; margin: 0; }
+.yb-card p span { font-weight: 700; line-height: 1.25; color: var(--walnut-dark); word-break: keep-all; overflow-wrap: anywhere; }
+.yb-who { flex: none; display: flex; align-items: center; gap: 0.45rem; min-width: 0; font-size: 1rem; }
+.yb-who i { flex: none; font-style: normal; min-width: 1.6em; height: 1.6em; padding: 0 0.3em; border-radius: 999px; background: var(--ivory-2); color: var(--walnut); display: grid; place-items: center; font-family: var(--font-title); font-size: 0.95em; }
+.yb-who span { font-family: var(--font-serif); font-weight: 700; color: var(--walnut-soft); }
+.yb-who b { min-width: 0; font-family: var(--font-title); font-weight: 400; font-size: 1.35em; line-height: 1.1; color: #fff; background: var(--green); padding: 0.05em 0.6em; border-radius: 999px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.yb-card.open .yb-who i { background: var(--green-soft); color: #2f5b39; }
+/* 글자 크기(처음 크기): 항목 수(xl ≤ 6, lg ≤ 12, md ≤ 24, sm 그 이상) × 글자 길이(t1 ≤ 10자, t2 ≤ 20자, t3 그 이상).
+   칸에 안 들어가면 화면에서 들어갈 때까지 줄인다(host.js fitYear) */
+.yb-grid.xl p.t1 span { font-size: 3rem; }
+.yb-grid.xl p.t2 span { font-size: 2.4rem; }
+.yb-grid.xl p.t3 span { font-size: 2rem; }
+.yb-grid.xl .yb-who { font-size: 1.35rem; }
+.yb-grid.lg p.t1 span { font-size: 2.3rem; }
+.yb-grid.lg p.t2 span { font-size: 1.9rem; }
+.yb-grid.lg p.t3 span { font-size: 1.6rem; }
+.yb-grid.lg .yb-who { font-size: 1.15rem; }
+.yb-grid.md { gap: 0.55rem 0.7rem; }
+.yb-grid.md .yb-card { padding: 0.3rem 0.7rem 0.3rem 0.8rem; gap: 0.15rem; }
+.yb-grid.md p.t1 span { font-size: 1.7rem; }
+.yb-grid.md p.t2 span { font-size: 1.4rem; }
+.yb-grid.md p.t3 span { font-size: 1.2rem; }
+.yb-grid.md .yb-who { font-size: 0.9rem; }
+.yb-grid.sm { gap: 0.45rem 0.55rem; }
+.yb-grid.sm .yb-card { padding: 0.25rem 0.6rem 0.25rem 0.7rem; gap: 0.1rem; }
+.yb-grid.sm .yb-card p span { line-height: 1.15; }
+.yb-grid.sm p.t1 span { font-size: 1.35rem; }
+.yb-grid.sm p.t2 span { font-size: 1.1rem; }
+.yb-grid.sm p.t3 span { font-size: 1rem; }
+.yb-grid.sm .yb-who { font-size: 0.8rem; }
+
 @media (prefers-reduced-motion: reduce) {
   body.xmas #layout::after { animation: none; }
-  .tt-card.flip { animation: none; }
+  .tt-card.flip, .yb-card.flip { animation: none; }
 }
 body.xmas #workCounter { background: rgba(23, 52, 40, 0.94); }

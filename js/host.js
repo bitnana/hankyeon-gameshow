@@ -5,10 +5,12 @@
 //       크리스마스 모드는 로비에서 '밸런스 게임 시작' · '캐치마인드 시작'으로 게임에 바로 들어갈 수 있다.
 //       캐치마인드 한 차례: 제시어 고르기(pick) → 그리기(drawing, 답은 가려 둠) → 그리기 끝(closed)
 //                          → 답 공개(answers) → 정답 공개(reveal, 이때 점수 반영) → 다음 그림
+//       올해 있었던 일: 휴대폰에 적기(write, 몇 명 냈는지만 TV에) → 전체 공개(board, 이름 가린 목록. 항목을 누르면 쓴 사람 공개)
 //       로비·게임 고르기에서 "참가자 취향 보기" 화면(TV 공유용)을 열 수 있다.
 // 이 파일은 관리자 비밀번호를 통과한 뒤에 gate.js가 불러온다.
 import {
   CONFIG, $, $$, esc, parseBalance, checkBalanceText, checkWordsText, wordsToText, WORD_MAX, TOPIC_MAX, cleanText, normalize, chosung, maskWord,
+  YEAR_MAX, YEAR_PROMPT_MAX, YEAR_PROMPT_DEFAULT, checkYearText,
   editDistance, shuffle, peerId, newPeer, keepAwake, letItSnow, flySanta,
 } from './common.js';
 import { Board, COLORS, ERASER, SIZE } from './board.js';
@@ -23,15 +25,17 @@ const WORDS_DEFAULT_TEXT = {
 const SAVE_KEY = 'hankyeon-host-v2';
 const BAL_KEY = 'hankyeon-balance-custom-v1'; // 관리자가 로비에서 고친 밸런스 질문(모드별)
 const WORDS_KEY = 'hankyeon-words-custom-v1'; // 관리자가 로비에서 고친 캐치마인드 제시어(모드별)
+const YEAR_KEY = 'hankyeon-year-custom-v1'; // 관리자가 로비에서 고친 '올해 있었던 일' 질문 문구(모드별)
 const TASTE_MAX = 14; // 취향 한 칸의 글자 수(TV에 8명이 한 화면에 들어가는 길이)
-// 로비에서 고칠 수 있는 문항 두 가지
+// 로비에서 고칠 수 있는 문항 세 가지
 const EDITS = {
   balance: { key: BAL_KEY, defaults: BALANCE_DEFAULT_TEXT, check: checkBalanceText, min: 1 },
   words: { key: WORDS_KEY, defaults: WORDS_DEFAULT_TEXT, check: checkWordsText, min: 3 },
+  year: { key: YEAR_KEY, defaults: { xmas: YEAR_PROMPT_DEFAULT, full: YEAR_PROMPT_DEFAULT }, check: checkYearText, min: 1, only: 'xmas' },
 };
 const SAVE_MAX_AGE = 6 * 60 * 60 * 1000;
 const MODES = {
-  xmas: { label: '🎄 크리스마스 파티', title: '메리 크리스마스', stages: ['balance', 'draw'] },
+  xmas: { label: '🎄 크리스마스 파티', title: '메리 크리스마스', stages: ['balance', 'draw', 'year'] },
   full: { label: '전체 게임쇼', title: 'TMI 게임쇼', stages: ['balance', 'tmi', 'lie', 'draw'] },
 };
 const META = {
@@ -50,6 +54,10 @@ const META = {
   draw: {
     short: '캐치마인드', title: '캐치마인드', emoji: '🖌️', tag: '한 명이 그리고 나머지가 맞혀요',
     desc: ['그리는 사람 휴대폰에만 제시어가 보여요.', '나머지는 TV 그림을 보고 휴대폰에 답을 적어요. 답은 바꿀 수 있어요.', '모두의 답과 정답은 마지막에 한꺼번에 공개! 빨리 맞힐수록 높은 점수 (50~150점)'],
+  },
+  year: {
+    short: '올해 있었던 일', title: '올해 있었던 일', emoji: '🗓️', tag: '누구의 한 해였을까요?',
+    desc: ['올 한 해 있었던 일을 휴대폰에 적어요. 보낸 뒤에도 고칠 수 있어요.', '모두 적으면 TV에 이름을 가린 채 한꺼번에 공개!', '누가 적었는지 맞혀 본 뒤 하나씩 이름을 공개해요 🎁'],
   },
 };
 const VOTE_SEC = { tmi: 20, lie: 30 };
@@ -70,7 +78,9 @@ const SETTINGS = [
   { k: 'laps', label: '그림 바퀴', opts: [[1, '1바퀴'], [2, '2바퀴']] },
   { k: 'hint', label: '초성 힌트', opts: [[true, `${HINT_AT_SEC}초 남으면`], [false, '끄기']] },
   { k: 'work', label: '회사 얘기 카운터', opts: [[false, '숨김'], [true, '켜기']] },
+  { k: 'yearMax', label: '올해 있었던 일', opts: [[1, '1개'], [2, '2개'], [3, '3개'], [4, '4개'], [5, '5개']], only: 'xmas', unit: '1인당 최대' },
 ];
+const YEAR_MAX_DEFAULT = 3; // '올해 있었던 일' 한 사람이 적을 수 있는 개수 기본값
 
 // ───────────────────────── 상태 ─────────────────────────
 // G는 JSON으로 그대로 저장할 수 있는 값만 담는다(새로고침해도 이어가기 위해).
@@ -97,9 +107,11 @@ function freshState(code) {
     epoch: newEpoch(), // 휴대폰에 저장된 값과 다르면 그 휴대폰은 옛 기록을 지우고 처음부터 입장한다
     phase: 'lobby', stage: null,
     setV: SETTINGS_V,
-    settings: { mode: 'xmas', tmiPer: 2, drawSec: DRAW_SEC_DEFAULT, laps: 1, hint: true, work: false, sound: true },
+    settings: { mode: 'xmas', tmiPer: 2, drawSec: DRAW_SEC_DEFAULT, laps: 1, hint: true, work: false, sound: true, yearMax: YEAR_MAX_DEFAULT },
     players: [], // { id, key, name, score, connected, tastes: [취향 3개], bal: {질문: 'a'|'b'}, profile, work }
     balance: null, tmi: null, lie: null, draw: null,
+    // 올해 있었던 일: { prompt, max, entries: { 참가자 id: [적은 일] }, list: 공개 목록(섞은 순서) [{ id, pid, text }] | null, shown: [이름을 공개한 항목 id] }
+    year: null,
     deadline: null, totalMs: 0,
     gains: {},
     counts: {}, // 게임별로 몇 번 했는지
@@ -305,6 +317,7 @@ function onConnection(conn) {
       case 'undo': if (isDrawing(p)) board.undo(); break;
       case 'clear': if (isDrawing(p)) board.clear(); break;
       case 'guess': onGuess(p, m); break;
+      case 'year': onYear(p, m); break;
       default: break;
     }
   });
@@ -472,7 +485,7 @@ function joinDrawOrder(p) {
 // ───────────────────────── 진행 ─────────────────────────
 function curItem() {
   const d = G.stage && G[G.stage];
-  if (!d || G.stage === 'draw') return null;
+  if (!d || G.stage === 'draw' || G.stage === 'year') return null;
   return d.list[d.idx] || null;
 }
 
@@ -512,6 +525,7 @@ function gameInfo(stage) {
     return { ok: true, note: left === all.length ? `질문 ${all.length}개` : left ? `남은 질문 ${left}개 · 이어서 하기` : `질문 ${all.length}개 · 처음부터 다시 보기` };
   }
   if (stage === 'draw') return on >= 2 ? { ok: true, note: `${on}명 · 한 사람당 ${G.settings.laps}번 그려요` } : { ok: false, note: '준비된 사람이 2명 이상 필요해요' };
+  if (stage === 'year') return on >= 2 ? { ok: true, note: `${on}명 · 한 사람당 ${yearMax()}개까지 적어요` } : { ok: false, note: '준비된 사람이 2명 이상 필요해요' };
   const n = G.players.filter((p) => p.profile).length;
   if (n < 2 || on < 2) return { ok: false, note: '소개를 쓴 사람이 2명 이상 필요해요' };
   return { ok: true, note: stage === 'tmi' ? `TMI 문제 ${n * G.settings.tmiPer}개` : `${n}명의 세 문장` };
@@ -543,6 +557,7 @@ function beginStage() {
   if (G.phase !== 'intro') return;
   G.counts[G.stage] = (G.counts[G.stage] || 0) + 1;
   if (G.stage === 'balance') buildBalance();
+  else if (G.stage === 'year') return startYear(); // 점수가 없는 게임이라 점수는 그대로 둔다
   else {
     G.players.forEach((p) => { p.score = 0; }); // 점수는 게임마다 새로 센다
     if (G.stage === 'tmi') buildTmi();
@@ -847,6 +862,74 @@ function revealWord() {
   sync();
 }
 
+// ── 올해 있었던 일 ──
+// 휴대폰에 올 한 해 있었던 일을 적고(write), 방장이 '전체 공개'를 누르면 이름을 가린 목록을 섞어서 TV에 띄운다(board).
+// 방장이 항목을 누르면 쓴 사람 이름이 붙고, 다시 누르면 도로 가린다.
+const yearMax = () => (SETTINGS.find((x) => x.k === 'yearMax').opts.some(([v]) => v === G.settings.yearMax) ? G.settings.yearMax : YEAR_MAX_DEFAULT);
+const yearPrompt = () => textOf('year');
+
+function startYear() {
+  // 한 번 더 할 때는 전에 적은 내용을 그대로 두고(휴대폰에서 고칠 수 있다), 공개 목록만 새로 만든다.
+  const entries = (G.year && G.year.entries) || {};
+  G.year = { prompt: yearPrompt(), max: yearMax(), entries, list: null, shown: [] };
+  for (const id of Object.keys(entries)) entries[id] = entries[id].slice(0, G.year.max);
+  G.phase = 'write';
+  G.deadline = null;
+  G.gains = {};
+  sfx.start();
+  sync();
+}
+
+/** 이번에 적을 사람: 지금 연결돼 있고 입장을 마친 사람 + 이미 적어 낸 사람 */
+function yearWriters() {
+  const e = G.year ? G.year.entries : {};
+  return G.players.filter((p) => (p.connected && ready(p)) || (e[p.id] && e[p.id].length));
+}
+const yearSent = (p) => !!(G.year && G.year.entries[p.id] && G.year.entries[p.id].length);
+
+/** 휴대폰에서 적어 보낸 목록. 적는 동안에는 몇 번이든 고쳐 보낼 수 있다(마지막에 보낸 목록이 그 사람 것). */
+function onYear(p, m) {
+  if (G.stage !== 'year' || G.phase !== 'write' || !G.year) return;
+  const list = (Array.isArray(m.list) ? m.list : []).slice(0, G.year.max).map((x) => cleanText(x, YEAR_MAX)).filter(Boolean);
+  const had = yearSent(p);
+  if (list.length) G.year.entries[p.id] = list;
+  else delete G.year.entries[p.id];
+  if (!had && list.length) sfx.join();
+  sync();
+}
+
+/** '전체 공개': 모두가 적은 일을 섞어서 한 화면에 보여 준다. 쓴 사람 이름은 가려 둔다. */
+function openYearBoard() {
+  if (G.stage !== 'year' || G.phase !== 'write') return;
+  const items = [];
+  for (const p of G.players) for (const text of G.year.entries[p.id] || []) items.push({ pid: p.id, text });
+  G.year.list = shuffle(items).map((x, i) => ({ id: i + 1, ...x }));
+  G.year.shown = [];
+  G.phase = 'board';
+  sfx.reveal();
+  sync();
+}
+
+let yrFlip = new Set(); // 방금 이름이 바뀐 항목(연출용. 한 번 그리면 비운다)
+
+/** 항목 하나의 쓴 사람을 공개한다. 다시 누르면 도로 가린다(잘못 눌렀을 때). */
+function toggleYear(id) {
+  if (G.phase !== 'board' || !G.year || !G.year.list.some((x) => x.id === id)) return;
+  const i = G.year.shown.indexOf(id);
+  if (i >= 0) G.year.shown.splice(i, 1);
+  else { G.year.shown.push(id); sfx.ok(); }
+  yrFlip = new Set([id]);
+  sync();
+}
+
+/** 공개한 이름을 모두 다시 가린다. */
+function hideYearAll() {
+  if (G.phase !== 'board' || !G.year || !G.year.shown.length) return;
+  yrFlip = new Set(G.year.shown);
+  G.year.shown = [];
+  sync();
+}
+
 // ── 끝내기 ──
 function endShow() {
   if (G.phase !== 'menu') return;
@@ -988,6 +1071,8 @@ function hostNext() {
     case 'closed': showAnswers(); break;
     case 'answers': revealWord(); break;
     case 'reveal': nextItem(); break;
+    case 'write': openYearBoard(); break;
+    case 'board': finishStage(); break;
     case 'resume': continueResume(); break;
     default: break;
   }
@@ -1012,6 +1097,7 @@ function itemFor(p) {
   const name = (id) => (P(id) ? P(id).name : '?');
   if (ph === 'intro') { const m = meta(st); return { title: m.title, emoji: m.emoji, no: G.round, desc: m.desc }; }
   if (ph === 'menu' || ph === 'end') return {};
+  if (st === 'year' && G.year && (ph === 'write' || ph === 'board')) return yearItem(p);
   if (ph === 'tastes') {
     // 휴대폰에도 TV와 같은 카드 순서·공개 상태로 보낸다. 공개하지 않은 카드의 이름은 아예 보내지 않는다.
     const shown = new Set(G.tasteShown);
@@ -1096,6 +1182,23 @@ function itemFor(p) {
     }
   }
   return q;
+}
+
+/**
+ * 올해 있었던 일: 휴대폰에 보내는 정보. 적는 동안에는 질문·개수·내가 낸 목록만,
+ * 공개 단계에는 내 항목마다 TV에서 이름이 공개됐는지만 보낸다(남이 적은 내용·이름은 보내지 않는다).
+ */
+function yearItem(p) {
+  const y = G.year;
+  const mine = y.entries[p.id] || [];
+  const q = { prompt: y.prompt, max: y.max, no: G.round };
+  if (G.phase === 'write') {
+    const ws = yearWriters();
+    return { ...q, mine, nSent: ws.filter(yearSent).length, nWriters: ws.length };
+  }
+  const shown = new Set(y.shown);
+  const list = y.list || [];
+  return { ...q, total: list.length, nShown: list.filter((x) => shown.has(x.id)).length, mine: list.filter((x) => x.pid === p.id).map((x) => ({ text: x.text, shown: shown.has(x.id) })) };
 }
 
 function stateFor(p) {
@@ -1208,20 +1311,22 @@ function renderLobby() {
     : `입장: <b>이름</b> → <b>취향 3개</b> → <b>밸런스 ${nq}개</b> → <b>TMI 5개</b>·<b>문장 3개</b>(진실 2 + 거짓 1)`;
   const custom = !!customText('balance', G.settings.mode);
   const customW = !!customText('words', G.settings.mode);
+  const customY = !!customText('year', G.settings.mode);
   const nTaste = G.players.filter((p) => p.tastes).length;
   $('#tastesBtn').innerHTML = `🎁 참가자 취향 보기 <small>${nTaste}명 작성</small>`;
   $('#settings').innerHTML = SETTINGS.filter((s) => !s.only || s.only === G.settings.mode).map((s) => `
-    <div class="set-row"><span class="set-label">${s.label}</span><span class="seg">${s.opts.map(([v, l]) =>
+    <div class="set-row"><span class="set-label">${s.label}${s.unit ? ` <small>${s.unit}</small>` : ''}</span><span class="seg">${s.opts.map(([v, l]) =>
       `<button class="${G.settings[s.k] === v ? 'on' : ''}" data-act="set" data-k="${s.k}" data-v='${JSON.stringify(v)}'>${l}</button>`).join('')}</span></div>`).join('')
     + `<div class="set-row set-edit"><span class="set-label">문항 편집</span><span class="edit-btns">
         <button id="editBalanceBtn" class="edit-btn ${custom ? 'custom' : ''}" data-act="ed-open" data-v="balance">✏️ 밸런스 질문 <small>${nq}개 · ${custom ? '직접 고침' : '기본'}</small></button>
-        <button id="editWordsBtn" class="edit-btn ${customW ? 'custom' : ''}" data-act="ed-open" data-v="words">✏️ 캐치마인드 제시어 <small>${wordPool().length}개 · ${customW ? '직접 고침' : '기본'}</small></button></span></div>`;
+        <button id="editWordsBtn" class="edit-btn ${customW ? 'custom' : ''}" data-act="ed-open" data-v="words">✏️ 캐치마인드 제시어 <small>${wordPool().length}개 · ${customW ? '직접 고침' : '기본'}</small></button>
+        ${isXmas() ? `<button id="editYearBtn" class="edit-btn ${customY ? 'custom' : ''}" data-act="ed-open" data-v="year">✏️ 올해 있었던 일 <small>질문 문구 · ${customY ? '직접 고침' : '기본'}</small></button>` : ''}</span></div>`;
   const on = connected();
   const busy = on.filter((p) => !ready(p)).length;
   // 크리스마스 모드: 게임마다 시작 버튼을 따로 둔다(게임 고르기 화면은 작은 버튼으로). 전체 모드는 '게임쇼 시작' 하나.
   const split = isXmas();
   $('#lobbyView').classList.toggle('split', split);
-  for (const [sel, stage] of [['#startBalBtn', 'balance'], ['#startDrawBtn', 'draw']]) {
+  for (const [sel, stage] of [['#startBalBtn', 'balance'], ['#startDrawBtn', 'draw'], ['#startYearBtn', 'year']]) {
     const b = $(sel);
     const info = gameInfo(stage);
     b.hidden = !split;
@@ -1243,7 +1348,7 @@ function renderScoreboard() {
   const ph = G.phase;
   const it = curItem();
   const t = st === 'draw' && G.draw ? G.draw.turn : null;
-  const showScore = st !== 'balance';
+  const showScore = st !== 'balance' && st !== 'year';
   $('#sideH').textContent = showScore ? '점수판' : '참가자';
   const list = showScore ? [...G.players].sort((a, b) => b.score - a.score) : G.players;
   $('#scoreboard').innerHTML = list.map((p) => {
@@ -1257,6 +1362,7 @@ function renderScoreboard() {
       if (t.drawer === p.id) mark = '<span class="mk star">🖌</span>';
       else if (t.answers[p.id]) mark = '<span class="mk ok">✏️</span>';
     }
+    if (st === 'year' && ph === 'write' && yearSent(p)) mark = `<span class="mk ok">✏️ ${G.year.entries[p.id].length}</span>`;
     if (ph === 'reveal' && G.gains[p.id]) mark = `<span class="mk gain">+${G.gains[p.id]}</span>`;
     return `<li class="${p.connected ? '' : 'off'}">
       <span class="sb-rank">${showScore ? rankOf(p) : '·'}</span>
@@ -1497,6 +1603,60 @@ function viewBalResult() {
   </div>`;
 }
 
+/** 올해 있었던 일 · 적는 중: 질문과 누가 냈는지만 보여 준다(적은 내용은 '전체 공개' 전까지 TV에 나오지 않는다). */
+function viewYearWrite() {
+  const y = G.year;
+  const ws = yearWriters();
+  const n = ws.filter(yearSent).length;
+  const all = ws.length > 0 && n === ws.length;
+  const cards = ws.map((p) => {
+    const k = yearSent(p) ? y.entries[p.id].length : 0;
+    return `<div class="yw-who ${k ? 'sent' : 'wait'} ${p.connected ? '' : 'off'}"><b>${esc(p.name)}</b><span>${k ? `✏️ ${k}개 냈어요` : '쓰는 중…'}</span></div>`;
+  }).join('');
+  return `<div class="q-head"><span class="q-no">🗓️ 올해 있었던 일</span><span class="q-title">한 사람당 <b>${y.max}개</b>까지 적어요</span></div>
+    <div class="yw">
+      <p class="yw-prompt ${sizeClass(y.prompt, [[22, 'lg'], [99, 'md']])}">“${esc(y.prompt)}”</p>
+      <div class="yw-count ${all ? 'all' : ''}">📱 낸 사람 <b>${n}</b>/${ws.length}명${all ? ' · 모두 냈어요!' : ''}</div>
+      <div class="yw-list">${cards || '<p class="none">아직 들어온 사람이 없어요</p>'}</div>
+    </div>
+    <div class="yw-foot"><p class="foot-hint">적은 내용은 아직 비밀! 다 적으면 <em>전체 공개</em>를 눌러 주세요</p><button class="btn yw-open" data-act="year-open">📜 전체 공개</button></div>`;
+}
+
+/**
+ * 올해 있었던 일 · 전체 공개: 모두가 적은 일을 섞은 순서로 한 화면에 보여 준다.
+ * 쓴 사람 이름은 가려 두고, 항목을 누르면 그 항목만 이름이 붙는다(다시 누르면 가림).
+ */
+function viewYearBoard() {
+  const y = G.year;
+  const list = y.list || [];
+  const shown = new Set(y.shown);
+  const nOpen = list.filter((x) => shown.has(x.id)).length;
+  const n = list.length;
+  const cols = n <= 4 ? 2 : n <= 9 ? 3 : n <= 24 ? 4 : 5;
+  const size = n <= 6 ? 'xl' : n <= 12 ? 'lg' : n <= 24 ? 'md' : 'sm';
+  const head = `<div class="tt-head yb-head">
+      <h1>🗓️ ${nOpen === n && n ? '우리의 한 해' : '누구의 한 해일까?'}</h1>
+      <span class="tt-count">이름 공개 ${nOpen}/${n}</span>
+      <p class="yb-prompt">${esc(y.prompt)}</p>
+      <span class="tt-gap"></span>
+      <button class="btn btn-ghost tt-hide" data-act="year-hide" ${nOpen ? '' : 'disabled'}>🙈 이름 모두 가리기</button>
+      <button class="btn btn-ghost btn-sm" data-act="fullscreen">전체 화면</button>
+      <button class="btn btn-primary tt-back" data-act="next">다 봤어요 ▶</button>
+    </div>`;
+  if (!n) return `${head}<p class="tt-empty">아무도 적지 않았어요.<br><small>↩ 게임 고르기로 돌아가 다른 게임을 해 보세요</small></p>`;
+  const rows = Math.ceil(n / cols);
+  return `${head}<div class="yb-grid ${size}" style="--cols:${cols};--rows:${rows}">${list.map((x, i) => {
+    const open = shown.has(x.id);
+    const p = P(x.pid);
+    const cls = [(i + Math.floor(i / cols)) % 2 ? 'alt' : '', open ? 'open' : 'closed', yrFlip.has(x.id) ? 'flip' : ''].join(' ');
+    // 가린 항목에는 이름을 아예 넣지 않는다(화면 어디에도 남지 않게).
+    return `<div class="yb-card ${cls}" role="button" data-act="year-card" data-id="${x.id}" title="${open ? '누르면 이름을 다시 가려요' : '누르면 쓴 사람을 공개해요'}">
+      <p class="${sizeClass(x.text, [[10, 't1'], [20, 't2'], [99, 't3']])}"><span>${esc(x.text)}</span></p>
+      <div class="yb-who"><i>${i + 1}</i>${open ? `<b>${esc(p ? p.name : '나간 사람')}</b>` : '<span>누구일까?</span>'}</div>
+    </div>`;
+  }).join('')}</div>`;
+}
+
 /** 마무리 화면. 순위나 시상 없이 인사만 한다. */
 function viewEnd() {
   return `<div class="bye">
@@ -1516,7 +1676,8 @@ function renderDyn() {
   const key = [G.phase, G.stage, it ? G[G.stage].idx : ''].join(':');
   const el = $('#dynView');
   // 화면 종류가 그대로면 통째로 다시 그리지 않는다(등장 애니메이션이 반복되지 않게).
-  if (key !== dynKeyShown || ['resume', 'menu', 'tastes'].includes(G.phase)) {
+  const keyChanged = key !== dynKeyShown;
+  if (keyChanged || ['resume', 'menu', 'tastes', 'write', 'board'].includes(G.phase)) {
     dynKeyShown = key;
     let html = '';
     if (G.phase === 'intro') html = viewIntro();
@@ -1524,12 +1685,19 @@ function renderDyn() {
     else if (G.phase === 'tastes') html = viewTastes();
     else if (G.phase === 'resume') html = viewResume();
     else if (G.phase === 'end') html = viewEnd();
+    else if (G.phase === 'write') html = viewYearWrite();
+    else if (G.phase === 'board') html = viewYearBoard();
     else if (G.stage === 'balance') html = viewBalance(G.phase === 'reveal');
     else if (G.stage === 'tmi') html = viewTmi(G.phase === 'reveal');
     else if (G.stage === 'lie') html = viewLie(G.phase === 'reveal');
-    el.innerHTML = html;
+    // 올해 있었던 일은 휴대폰에서 낼 때마다 다시 그리므로, 내용이 바뀐 때만 새로 넣는다(누르던 항목이 깜빡이지 않게).
+    const same = (G.phase === 'write' || G.phase === 'board') && !keyChanged && el.dataset.html === html;
+    if (!same) el.innerHTML = html;
+    el.dataset.html = html;
     ttFlip = new Set();
+    yrFlip = new Set();
   }
+  if (G.phase === 'board') fitYear();
   // 캐치마인드 안내 화면의 그리는 순서는 순서를 고치거나 사람이 들어올 때마다 그 줄만 다시 그린다.
   const io = $('.intro-order', el);
   if (io && G.phase === 'intro' && G.stage === 'draw') {
@@ -1569,8 +1737,23 @@ function fitTopic() {
   shrink(1, 1.8); // 한 줄을 더 쓰는 만큼 글자는 조금 작게(답 목록 자리를 남긴다)
 }
 
+/** 올해 있었던 일 공개 목록: 칸마다 글자가 넘치면 들어갈 때까지 줄인다(가장 작게 0.7rem). */
+function fitYear() {
+  for (const p of $$('#dynView .yb-card p')) {
+    const span = p.firstElementChild;
+    span.style.fontSize = '';
+    const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
+    let fs = parseFloat(getComputedStyle(span).fontSize) / rem;
+    while (fs > 0.7 && (p.scrollHeight > p.clientHeight + 1 || p.scrollWidth > p.clientWidth + 1)) {
+      fs = Math.round((fs - 0.05) * 100) / 100;
+      span.style.fontSize = fs + 'rem';
+    }
+  }
+}
+
 window.addEventListener('resize', fitTopic);
-if (document.fonts && document.fonts.ready) document.fonts.ready.then(fitTopic); // 제목 글꼴이 늦게 오면 다시 맞춘다
+window.addEventListener('resize', () => { if (G && G.phase === 'board') fitYear(); });
+if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { fitTopic(); if (G && G.phase === 'board') fitYear(); }); // 제목 글꼴이 늦게 오면 다시 맞춘다
 
 function renderDraw() {
   const t = G.draw.turn;
@@ -1643,7 +1826,7 @@ function renderDraw() {
 
 function renderWork() {
   const el = $('#workCounter');
-  const show = G.settings.work && !['lobby', 'end', 'tastes'].includes(G.phase);
+  const show = G.settings.work && !['lobby', 'end', 'tastes', 'board'].includes(G.phase);
   el.hidden = !show;
   document.body.classList.toggle('has-work', show);
   if (!show) return;
@@ -1686,6 +1869,7 @@ function render() {
   $('#nextLabel').textContent = {
     intro: '시작 ▶', show: '결과 공개 ▶', vote: '지금 마감 ⏹', pick: '아무거나 고르기', drawing: '그만 그리기 ⏹',
     closed: '답 공개 ▶', answers: '정답 공개 ▶', reveal: drawMode && !lastDraw ? '다음 그림 ▶' : '다음 ▶', resume: '이어서 하기 ▶',
+    write: '전체 공개 ▶', board: '다 봤어요 ▶',
   }[ph] || '다음 ▶';
   $('#soundBtn').textContent = G.settings.sound ? '🔊' : '🔇';
   updateTimer();
@@ -1769,6 +1953,12 @@ document.addEventListener('click', (e) => {
     balShowMove(1);
   } else if (act === 'br-who') {
     balShowWho();
+  } else if (act === 'year-open') {
+    openYearBoard();
+  } else if (act === 'year-card') {
+    toggleYear(id);
+  } else if (act === 'year-hide') {
+    hideYearAll();
   } else if (act === 'reset') {
     openConfirm();
   } else if (act === 'cf-no') {
@@ -1947,7 +2137,7 @@ function renderOrder() {
   $('#orShuffle').disabled = left < 2;
 }
 
-// ───────────────────────── 문항 편집(밸런스 질문 · 캐치마인드 제시어) ─────────────────────────
+// ───────────────────────── 문항 편집(밸런스 질문 · 캐치마인드 제시어 · 올해 있었던 일 질문 문구) ─────────────────────────
 let edKind = 'balance';
 // 제시어 탭은 두 가지로 고칠 수 있다: 'rows' 문제마다 주제·초성 힌트를 고르는 목록(기본) / 'text' 글자로 한꺼번에
 let edView = 'rows';
@@ -1963,6 +2153,10 @@ const ED_TEXT = {
     title: '✏️ 제시어 편집', name: '캐치마인드 제시어', placeholder: '[겨울]\n눈사람\n고드름 / 초성 끔',
     help: `문제마다 <b>주제</b>(${TOPIC_MAX}자까지)를 적고 <b>초성 힌트</b>를 켜고 끌 수 있어요. 주제는 그리는 동안 TV와 휴대폰에 크게 보이고, 초성은 켜 둔 문제만 15초 남았을 때 나와요.<br>그리는 사람에게 이 중 <b>3개</b>가 무작위로 나와 하나를 고릅니다. 저장하면 이 노트북 브라우저에 남아 다음에도 그대로 쓰여요.`,
     helpText: `한 줄에 제시어 하나(<b>${WORD_MAX}자까지</b>). <b>[주제]</b> 줄 아래에 적은 제시어는 그 주제가 돼요. 제시어 뒤에 <b>/ 초성 끔</b>을 붙이면 그 문제는 초성 힌트를 보여 주지 않아요.<br><b>#</b>으로 시작하는 줄은 쓰지 않아요. 저장하면 이 노트북 브라우저에 남아 다음에도 그대로 쓰여요.`,
+  },
+  year: {
+    title: '✏️ 질문 문구 편집', name: '올해 있었던 일 질문 문구', placeholder: YEAR_PROMPT_DEFAULT,
+    help: `참가자 휴대폰의 적는 화면 맨 위와 TV에 나오는 질문이에요. <b>한 문장</b>으로 적어 주세요(${YEAR_PROMPT_MAX}자까지).<br>기본 문구: “${YEAR_PROMPT_DEFAULT}”. 저장하면 이 노트북 브라우저에 남아 다음에도 그대로 쓰여요.`,
   },
 };
 
@@ -2085,6 +2279,14 @@ function editorCheck() {
     }
   }
   const badList = () => `<ul>${res.bad.slice(0, 5).map((x) => `<li>${x.line}번째 줄: “${esc(x.text)}”</li>`).join('')}${res.bad.length > 5 ? `<li>… 외 ${res.bad.length - 5}줄</li>` : ''}</ul>`;
+  if (edKind === 'year') {
+    const len = [...$('#edText').value.replace(/\s+/g, ' ').trim()].length;
+    st.className = 'ed-status ' + (res.items.length ? 'ok' : 'bad');
+    st.textContent = res.bad.length ? `⚠️ 너무 길어요(${len}자). ${YEAR_PROMPT_MAX}자까지 적어 주세요.`
+      : !res.items.length ? '⚠️ 질문 문구가 비어 있어요.'
+        : `✅ ${len}자 · 휴대폰에는 “${res.items[0]}”로 보여요`;
+    return res;
+  }
   if (res.bad.length) {
     st.className = 'ed-status bad';
     st.innerHTML = (edKind === 'balance'
@@ -2131,7 +2333,8 @@ function loadEditorTab() {
   showEditorView();
   $('#edRows').scrollTop = 0;
   $('.ed-box').setAttribute('aria-label', tx.name + ' 편집');
-  $$('#edTabs button').forEach((b) => b.classList.toggle('on', b.dataset.v === edKind));
+  $$('#edTabs button').forEach((b) => { b.classList.toggle('on', b.dataset.v === edKind); b.hidden = !editable(b.dataset.v); });
+  $('.ed-box').classList.toggle('short', edKind === 'year');
   const n = edKind === 'balance' ? answeredCount() : 0;
   $('#edWarn').hidden = !n;
   $('#edWarn').textContent = `⚠️ 이미 ${n}명이 답을 골랐어요. 그대로 둔 질문의 답은 유지되고, 새로 넣거나 고친 질문만 휴대폰에서 다시 고르게 돼요.`;
@@ -2140,7 +2343,7 @@ function loadEditorTab() {
 
 function openEditor(kind) {
   if (G.phase !== 'lobby') return;
-  edKind = EDITS[kind] ? kind : 'balance';
+  edKind = editable(kind) ? kind : 'balance';
   $('#edMode').textContent = MODES[G.settings.mode].label + ' 모드';
   $('#editor').hidden = false;
   loadEditorTab();
@@ -2157,12 +2360,15 @@ function focusEditor() {
 }
 
 function switchEditor(kind) {
-  if (!EDITS[kind] || kind === edKind) return;
+  if (!editable(kind) || kind === edKind) return;
   if (editorDirty() && !confirm('저장하지 않은 내용이 있어요. 버리고 다른 목록으로 갈까요?')) return;
   edKind = kind;
   loadEditorTab();
   focusEditor();
 }
+
+/** 지금 모드에서 고칠 수 있는 목록인지(올해 있었던 일 질문 문구는 크리스마스 파티 모드에만 있다) */
+const editable = (kind) => !!EDITS[kind] && (!EDITS[kind].only || EDITS[kind].only === G.settings.mode);
 
 const answeredCount = () => G.players.filter((p) => Object.keys(p.bal || {}).length).length;
 
@@ -2209,7 +2415,7 @@ function saveEditor() {
     if (n && added && !confirm(`이미 ${n}명이 답을 골랐어요.\n새로 넣거나 고친 질문 ${added}개는 참가자 휴대폰에서 다시 고르게 됩니다. 저장할까요?`)) return;
   }
   const all = loadCustom(edKind);
-  const text = ta.value.trim();
+  const text = edKind === 'year' ? res.items[0] : ta.value.trim();
   // 기본 목록과 똑같으면 따로 저장하지 않는다(나중에 기본 목록이 바뀌면 따라가게).
   const def = EDITS[edKind].defaults[G.settings.mode];
   if (edKind === 'words' ? wordsCanon(text) === wordsCanon(def) : text === def) delete all[G.settings.mode];
@@ -2298,7 +2504,8 @@ document.addEventListener('keydown', (e) => {
     if (e.code === 'ArrowRight' || e.code === 'Space') { e.preventDefault(); return balShowMove(1); }
   }
   if (e.code === 'Space' || e.code === 'ArrowRight' || e.code === 'Enter') {
-    if (['lobby', 'menu', 'tastes', 'end'].includes(G.phase)) return; // 로비·게임 고르기·취향 보기·마무리 화면에서는 실수 방지를 위해 버튼으로만
+    // 로비·게임 고르기·취향 보기·마무리 화면, 올해 있었던 일 공개 목록에서는 실수 방지를 위해 버튼으로만
+    if (['lobby', 'menu', 'tastes', 'end', 'board'].includes(G.phase)) return;
     e.preventDefault();
     hostNext();
   }
@@ -2330,6 +2537,8 @@ function init() {
       G.setV = SETTINGS_V;
     }
     if (!SETTINGS.find((s) => s.k === 'drawSec').opts.some(([v]) => v === G.settings.drawSec)) G.settings.drawSec = DRAW_SEC_DEFAULT;
+    if (G.settings.yearMax == null) G.settings.yearMax = YEAR_MAX_DEFAULT;
+    if (['write', 'board'].includes(G.phase) && (!G.year || (G.phase === 'board' && !G.year.list))) { G.phase = 'menu'; G.stage = null; }
     G.counts = G.counts || {};
     G.balShown = G.balShown || [];
     G.tasteOrder = G.tasteOrder || [];
@@ -2357,7 +2566,7 @@ function init() {
   openPeer();
   setInterval(tick, 200);
   keepAwake();
-  window.__hankyeon = { get G() { return G; }, board, render, sync, balancePool, wordPool, wordInfo, tasteOrder, resetAll, tick }; // 자동 테스트·점검용
+  window.__hankyeon = { get G() { return G; }, board, render, sync, balancePool, wordPool, wordInfo, tasteOrder, resetAll, tick, yearPrompt }; // 자동 테스트·점검용
 }
 
 init();

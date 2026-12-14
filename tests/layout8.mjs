@@ -81,11 +81,11 @@ const overflow = () => set(() => {
   if (!document.querySelector('#order').hidden) inside(document.documentElement, '.or-box, .or-box *:not(.or-list *)', 'order '); // 차례 목록(.or-list)은 안에서 스크롤된다
   if (!document.querySelector('#confirm').hidden) inside(document.documentElement, '.cf-box, .cf-box *', 'confirm ');
   // 글자가 잘린 이름·제목이 있는지(말줄임 허용 요소는 제외)
-  for (const el of document.querySelectorAll('.game-card b, .bal-card p, .q-title, .lobby-title, .menu-head h1, .bye h1, .tt-head h1, .tt-name span, .br .q-title, .br-nav .btn, .btn-game, .lobby-actions .btn, .dv-banner .btn, .dv-count, .dv-step-note, .dv-topic b, .ed-hint span, .ed-add .btn, .ed-actions .btn, .io-btn, .io-label, .or-count')) {
+  for (const el of document.querySelectorAll('.yb-head h1, .tt-count, .yw-count, .yw-open, .yb-who b, .game-card b, .bal-card p, .q-title, .lobby-title, .menu-head h1, .bye h1, .tt-head h1, .tt-name span, .br .q-title, .br-nav .btn, .btn-game, .lobby-actions .btn, .dv-banner .btn, .dv-count, .dv-step-note, .dv-topic b, .ed-hint span, .ed-add .btn, .ed-actions .btn, .io-btn, .io-label, .or-count')) {
     if (el.getBoundingClientRect().width && el.scrollWidth > el.clientWidth + 2) out.push('잘림 ' + el.className);
   }
   // 취향 카드·밸런스 답 표: 글자가 제 칸 밖으로 나가거나 잘리지 않는지
-  for (const box of document.querySelectorAll('.tt-card, .tt-card li, .bal-card, .cf-box, .lobby-actions, .dv-feed, .dv-list, .dv-banner, .dv-head, .dv-head-row, .ed-row, .ed-add, .ed-actions, .dv-nextrow, .or-row, .intro-order')) {
+  for (const box of document.querySelectorAll('.yb-card, .yb-card p, .yw-who, .yw-foot, .tt-card, .tt-card li, .bal-card, .cf-box, .lobby-actions, .dv-feed, .dv-list, .dv-banner, .dv-head, .dv-head-row, .ed-row, .ed-add, .ed-actions, .dv-nextrow, .or-row, .intro-order')) {
     const m = box.getBoundingClientRect();
     for (const el of box.children) {
       const r = el.getBoundingClientRect();
@@ -116,12 +116,14 @@ await scene('xmas-lobby', null, '08-tv-lobby-8p');
     const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
     const a = r('#startBalBtn');
     const b = r('#startDrawBtn');
+    const c = r('#startYearBtn');
     const m = r('#startBtn');
-    return { texts: ['#startBalBtn', '#startDrawBtn', '#startBtn'].map((s) => document.querySelector(s).textContent.trim()), sameRow: Math.abs(a.top - b.top) < 2 && b.left > a.right, below: m.top > a.bottom - 1, font: parseFloat(getComputedStyle(document.querySelector('#startBalBtn')).fontSize) / rem, scroll: document.documentElement.scrollHeight > innerHeight + 1 };
+    const btn = document.querySelector('#startYearBtn');
+    return { texts: ['#startBalBtn', '#startDrawBtn', '#startYearBtn', '#startBtn'].map((s) => document.querySelector(s).textContent.trim()), sameRow: Math.abs(a.top - b.top) < 2 && Math.abs(a.top - c.top) < 2 && b.left > a.right && c.left > b.right, below: m.top > a.bottom - 1, font: parseFloat(getComputedStyle(btn).fontSize) / rem, cut: btn.scrollWidth > btn.clientWidth + 1, scroll: document.documentElement.scrollHeight > innerHeight + 1 };
   });
-  const ok = info.texts[0].endsWith('밸런스 게임 시작') && info.texts[1].endsWith('캐치마인드 시작') && info.texts[2].startsWith('게임 고르기') && info.sameRow && info.below && info.font >= 1.6 && !info.scroll;
+  const ok = info.texts[0].endsWith('밸런스 게임 시작') && info.texts[1].endsWith('캐치마인드 시작') && info.texts[2].endsWith('올해 있었던 일 시작') && info.texts[3].startsWith('게임 고르기') && info.sameRow && info.below && info.font >= 1.3 && !info.cut && !info.scroll;
   if (!ok) bad++;
-  console.log(`${tag} 로비 시작 버튼 두 개: ${info.texts.join(' | ')}, 글자 ${info.font.toFixed(1)}rem ${ok ? 'OK' : '확인 필요'}`);
+  console.log(`${tag} 로비 시작 버튼 세 개: ${info.texts.join(' | ')}, 글자 ${info.font.toFixed(2)}rem${info.cut ? ', 잘림' : ''} ${ok ? 'OK' : '확인 필요'}`);
 }
 await page.click('#editBalanceBtn');
 await scene('xmas-editor');
@@ -148,6 +150,14 @@ await page.fill('#edRows .ed-row:nth-child(3) .ed-w', '크리스마스 트리 �
 await page.fill('#edRows .ed-row:nth-child(3) .ed-t', '크리스마스 영화');
 await page.click('[data-act="ed-view"]');
 await scene('xmas-editor-words-text');
+await page.click('[data-act="ed-tab"][data-v="year"]');
+await scene('xmas-editor-year', null, '08-tv-editor-year');
+{
+  const info = await set(() => ({ title: document.querySelector('#edTitle').textContent, text: document.querySelector('#edText').value, status: document.querySelector('#edStatus').textContent, tabs: [...document.querySelectorAll('#edTabs button')].filter((b) => !b.hidden).map((b) => b.textContent).join('|') }));
+  const ok = info.title.includes('질문 문구') && info.text === '올해 있었던 일 중에 기억에 남는 일을 적어 주세요' && info.status.startsWith('✅') && info.tabs === '밸런스 질문|캐치마인드 제시어|올해 있었던 일';
+  if (!ok) bad++;
+  console.log(`${tag} 문항 편집 · 올해 있었던 일 질문 문구: "${info.text}", 탭 ${info.tabs} ${ok ? 'OK' : '확인 필요'}`);
+}
 await set(() => { document.querySelector('#editor').hidden = true; });
 // 참가자 전체 리셋 확인 창
 await page.click('.lobby-actions [data-act="reset"]');
@@ -287,6 +297,63 @@ await set(() => { const G = window.__hankyeon.G; G.players[2].name = G._n3; dele
 // 맞히는 사람이 적을 때(3명)는 한 줄에 한 명씩 크게
 await scene('xmas-draw-answers-4', (G) => { G._all = G.players; G.players = G._all.slice(0, 4); G.phase = 'answers'; const t = G.draw.turn; t.guessed = {}; G.gains = {}; });
 await set(() => { const G = window.__hankyeon.G; G.players = G._all; delete G._all; });
+// 올해 있었던 일: 안내 → 적는 중(누가 냈는지만) → 전체 공개(8명 × 3개 = 24개, 이름 가림 → 일부 공개) → 5개씩(40개)
+// 글자는 한 칸에 30자까지(가장 긴 글도 섞는다)
+const YEAR_TEXTS = [
+  '처음으로 마라톤 완주', '이사', '고양이 두 마리 입양했어요', '회사에서 상 받음',
+  '제주도 한 달 살기를 드디어 해 봤다', '운전면허 땄다', '조카가 태어났어요', '퇴사하고 석 달 만에 같은 회사에 다시 입사한 이야기',
+  '피아노 학원 등록', '매일 만 보 걷기 100일 성공', '결혼', '첫 해외 출장으로 독일에 갔는데 비행기를 놓칠 뻔함',
+  '다이어트 성공(잠깐)', '캠핑 장비 풀세트 장만', '유튜브 채널 개설', '집들이만 일곱 번',
+  '오로라 보러 핀란드', '자격증 시험 합격', '반려 식물 30개 돌파', '동생 결혼식에서 축가 부르다가 울어 버렸어요 진짜로',
+  '야구장 직관 20번', '첫 차 구입', '친구들과 밴드 결성해서 공연까지 했다', '새벽 수영 6개월째',
+];
+const yearSet = (per) => set(({ texts, per }) => {
+  const G = window.__hankyeon.G;
+  G.year = { prompt: '올해 있었던 일 중에 기억에 남는 일을 적어 주세요', max: per, entries: {}, list: null, shown: [] };
+  G.players.forEach((p, i) => { G.year.entries[p.id] = Array.from({ length: per }, (_, j) => texts[(i * per + j) % texts.length] + (i * per + j >= texts.length ? ' 또' : '')).map((t) => t.slice(0, 30)); });
+}, { texts: YEAR_TEXTS, per });
+await scene('xmas-menu-3', (G) => { G.phase = 'menu'; G.stage = null; G.counts = { balance: 1, draw: 1 }; });
+await scene('xmas-year-intro', (G) => { G.stage = 'year'; G.phase = 'intro'; G.round = 3; G.deadline = null; });
+await yearSet(3);
+await scene('xmas-year-write', (G) => { G.phase = 'write'; [3, 5, 8].forEach((id) => { delete G.year.entries[id]; }); }, '08-tv-year-write');
+{
+  const info = await set(() => ({ count: document.querySelector('.yw-count').textContent.trim(), sent: document.querySelectorAll('.yw-who.sent').length, leak: ['마라톤', '이사', '고양이'].some((w) => document.querySelector('#dynView').textContent.includes(w)), next: document.querySelector('#nextLabel').textContent }));
+  const ok = info.count.includes('5/7명') && info.sent === 5 && !info.leak && info.next === '전체 공개 ▶';
+  if (!ok) bad++;
+  console.log(`${tag} 올해 있었던 일 적는 중: ${info.count}, 적은 내용 노출 ${info.leak ? '있음' : '없음'} ${ok ? 'OK' : '확인 필요'}`);
+}
+const boardCheck = async (label, n) => {
+  const info = await set(() => {
+    const cards = [...document.querySelectorAll('.yb-card')];
+    const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
+    const cutList = cards.filter((c) => { const p = c.querySelector('p'); return p.scrollHeight > p.clientHeight + 1 || p.scrollWidth > p.clientWidth + 1; });
+    const cut = cutList.length;
+    const detail = cutList.map((c) => { const p = c.querySelector('p'); return `${p.textContent} ${p.scrollWidth}/${p.clientWidth} ${p.scrollHeight}/${p.clientHeight} ${p.firstElementChild.style.fontSize}`; }).join(' | ');
+    const font = Math.min(...cards.map((c) => parseFloat(getComputedStyle(c.querySelector('p span')).fontSize) / rem));
+    const names = window.__hankyeon.G.players.filter((p) => cards.some((c) => c.textContent.includes(p.name))).length;
+    return { detail, n: cards.length, cut, font, open: document.querySelectorAll('.yb-card.open').length, names, count: document.querySelector('.tt-count').textContent };
+  });
+  const ok = info.n === n && info.cut === 0 && info.font >= (n > 24 ? 0.7 : 0.85) - 0.001;
+  if (!ok) bad++;
+  if (info.cut) console.log('   잘린 칸: ' + info.detail);
+  console.log(`${tag} ${label}: ${info.n}개, 글자 잘린 칸 ${info.cut}개, 가장 작은 글자 ${info.font.toFixed(2)}rem, ${info.count} ${ok ? 'OK' : '확인 필요'}`);
+  return info;
+};
+await yearSet(3);
+await scene('xmas-year-board-24', (G, H) => { G.phase = 'board'; const items = []; G.players.forEach((p) => G.year.entries[p.id].forEach((text) => items.push({ pid: p.id, text }))); G.year.list = items.map((x, i) => ({ id: i + 1, ...x })).sort((a, b) => ((a.id * 7) % 24) - ((b.id * 7) % 24)); G.year.shown = []; }, '08-tv-year-board-24');
+{
+  const info = await boardCheck('올해 있었던 일 전체 공개 24개(이름 가림)', 24);
+  if (info.names !== 0 || info.open !== 0) { bad++; console.log(`${tag}   이름이 보임(${info.names}명)`); }
+}
+await scene('xmas-year-board-24-open', (G) => { G.year.shown = G.year.list.filter((x, i) => i % 3 === 0 || x.pid === 1 || x.pid === 5).map((x) => x.id); }, '08-tv-year-board-24-open');
+await boardCheck('올해 있었던 일 24개(일부 공개, 긴 이름)', 24);
+await yearSet(5);
+await scene('xmas-year-board-40', (G) => { const items = []; G.players.forEach((p) => G.year.entries[p.id].forEach((text) => items.push({ pid: p.id, text }))); G.year.list = items.map((x, i) => ({ id: i + 1, ...x })); G.year.shown = G.year.list.filter((x, i) => i % 4 === 0).map((x) => x.id); });
+await boardCheck('올해 있었던 일 40개(1인당 5개)', 40);
+await yearSet(1);
+await scene('xmas-year-board-8', (G) => { const items = []; G.players.forEach((p) => G.year.entries[p.id].forEach((text) => items.push({ pid: p.id, text }))); G.year.list = items.map((x, i) => ({ id: i + 1, ...x })); G.year.shown = [1, 2]; });
+await boardCheck('올해 있었던 일 8개(1인당 1개)', 8);
+await set(() => { const G = window.__hankyeon.G; G.year = null; });
 await scene('xmas-bye', (G) => { G.stage = null; G.phase = 'end'; G.deadline = null; });
 
 // ───────── 전체 게임쇼 모드 ─────────

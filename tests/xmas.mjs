@@ -624,13 +624,13 @@ try {
 
   // ───────── 1. 게임 고르기 ─────────
   step('1. 게임 고르기 화면');
-  check('4명이 준비되면 "밸런스 게임 시작" · "캐치마인드 시작" 버튼이 켜짐', !(await host.locator('#startBalBtn').isDisabled()) && !(await host.locator('#startDrawBtn').isDisabled()) && !(await host.locator('#startBtn').isDisabled()));
+  check('4명이 준비되면 "밸런스 게임 시작" · "캐치마인드 시작" · "올해 있었던 일 시작" 버튼이 켜짐', !(await host.locator('#startBalBtn').isDisabled()) && !(await host.locator('#startDrawBtn').isDisabled()) && !(await host.locator('#startYearBtn').isDisabled()) && !(await host.locator('#startBtn').isDisabled()));
   await host.click('#startBtn');
   await waitPhase('menu');
   {
     const titles = await host.locator('.game-card b').allTextContents();
-    check('로비 다음은 "게임 고르기"(순서 고정 없음)', titles.join(',') === '밸런스 게임,크리스마스 캐치마인드', titles.join(','));
-    check('게임 카드에 질문 수·인원 표시', (await host.locator('.game-card .gc-note').allTextContents()).join('|') === '질문 12개|4명 · 한 사람당 1번 그려요');
+    check('로비 다음은 "게임 고르기"(순서 고정 없음): 밸런스 · 캐치마인드 · 올해 있었던 일', titles.join(',') === '밸런스 게임,크리스마스 캐치마인드,올해 있었던 일', titles.join(','));
+    check('게임 카드에 질문 수·인원 표시', (await host.locator('.game-card .gc-note').allTextContents()).join('|') === '질문 12개|4명 · 한 사람당 1번 그려요|4명 · 한 사람당 3개까지 적어요');
     check('"끝내기" 버튼 있음', (await host.locator('[data-act="end"]').count()) === 1);
     await phones[0].page.waitForSelector('.big-emoji');
     check('휴대폰: "다음 게임을 고르는 중"', (await phones[0].page.locator('#app h1').textContent()).includes('고르는 중'));
@@ -645,7 +645,7 @@ try {
     check('게임 고르기에서도 "참가자 취향 보기"를 열 수 있음', (await host.locator('.tt-card').count()) === 4 && (await host.locator('[data-act="tt-close"]').textContent()).includes('게임 고르기로'));
     await host.click('[data-act="tt-close"]');
     await waitPhase('menu');
-    check('닫으면 게임 고르기로 돌아옴', (await host.locator('.game-card').count()) === 2);
+    check('닫으면 게임 고르기로 돌아옴', (await host.locator('.game-card').count()) === 3);
   }
 
   // ───────── 2. 밸런스 게임: 미리 받은 답 공개 ─────────
@@ -977,7 +977,7 @@ try {
     const g = await G();
     check('캐치마인드가 끝나면 시상 없이 "게임 고르기"로', g.phase === 'menu' && g.awards === undefined && (await host.locator('.rank, .award, .awards').count()) === 0);
     check('옆 점수판 점수 = 맞힌 점수 합', NAMES.every((n) => g.players.find((p) => p.name === n).score === expected[n]), JSON.stringify(expected));
-    check('게임 고르기: 두 게임 모두 "1번 했어요"', (await host.locator('.game-card.played').count()) === 2);
+    check('게임 고르기: 두 게임 모두 "1번 했어요"', (await host.locator('.game-card.played').count()) === 2 && !(await host.locator('.game-card[data-v="year"]').evaluate((el) => el.classList.contains('played'))));
     await shot(host, '01-tv-menu-played');
   }
 
@@ -1128,7 +1128,7 @@ try {
     await next();
     await waitPhase('menu');
     g = await G();
-    check('정한 순서(3번)가 모두 끝나면 캐치마인드 종료 → 게임 고르기', g.phase === 'menu' && JSON.stringify(g.draw.results.map((r) => r.pid)) === idsOf(['영희', '영희', '철수']) && (await host.locator('.game-card').count()) === 2);
+    check('정한 순서(3번)가 모두 끝나면 캐치마인드 종료 → 게임 고르기', g.phase === 'menu' && JSON.stringify(g.draw.results.map((r) => r.pid)) === idsOf(['영희', '영희', '철수']) && (await host.locator('.game-card').count()) === 3);
   }
 
   // ───────── 4. 늦게 온 사람 + 밸런스 이어서 ─────────
@@ -1264,7 +1264,7 @@ try {
   }
   await host.click('[data-act="skip"]');
   await waitPhase('menu');
-  check('게임에서 나오면 "게임 고르기"로', (await host.locator('.game-card').count()) === 2);
+  check('게임에서 나오면 "게임 고르기"로', (await host.locator('.game-card').count()) === 3);
   await host.click('[data-act="lobby"]');
   await waitPhase('lobby');
   await host.click('#startBalBtn');
@@ -1280,7 +1280,166 @@ try {
   await sleep(450); // 연타 방지 시간만큼 쉬었다가
   await host.click('#startBtn');
   await waitPhase('menu');
-  check('로비 "게임 고르기로" 버튼 → 게임 고르기 화면', (await host.locator('.game-card').count()) === 2);
+  check('로비 "게임 고르기로" 버튼 → 게임 고르기 화면', (await host.locator('.game-card').count()) === 3);
+
+  // ───────── 4-3. 올해 있었던 일 ─────────
+  step('4-3. 올해 있었던 일: 적기 → 전체 공개(이름 가림) → 하나씩 이름 공개·되돌리기');
+  {
+    const yp = [phones[0], phones[1], phones[2], phones[3], late]; // 민지, 철수, 영희, 한켠지기, 늦은이
+    const PROMPT = '올해 가장 기억에 남는 순간은?';
+    const card = host.locator('.game-card[data-v="year"]');
+    check('게임 고르기에 "올해 있었던 일" 카드(5명 · 한 사람당 3개까지)', (await card.locator('b').textContent()) === '올해 있었던 일' && (await card.locator('.gc-note').textContent()) === '5명 · 한 사람당 3개까지 적어요' && !(await card.isDisabled()));
+    await shot(host, '07-tv-menu-year');
+    await host.click('[data-act="lobby"]');
+    await waitPhase('lobby');
+    // 관리자 설정: 한 사람이 적을 수 있는 개수(기본 3개)
+    const ySet = () => host.evaluate(() => ({ v: window.__hankyeon.G.settings.yearMax, btns: [...document.querySelectorAll('[data-k="yearMax"]')].map((b) => b.textContent).join('|'), on: (document.querySelector('[data-k="yearMax"].on') || {}).textContent }));
+    let ys = await ySet();
+    check('로비 설정 "올해 있었던 일 · 1인당 최대": 기본 3개(1~5개)', ys.v === 3 && ys.btns === '1개|2개|3개|4개|5개' && ys.on === '3개' && (await host.locator('.set-row:not(.set-edit)', { hasText: '올해 있었던 일' }).textContent()).includes('1인당 최대'));
+    await host.click(`[data-act="set"][data-k="yearMax"][data-v='2']`);
+    ys = await ySet();
+    check('개수를 2개로 바꿀 수 있음', ys.v === 2 && ys.on === '2개');
+    check('로비에 "올해 있었던 일 시작" 버튼(밸런스·캐치마인드와 한 줄)', (await host.locator('#startYearBtn').textContent()).trim() === '🗓️ 올해 있었던 일 시작' && !(await host.locator('#startYearBtn').isDisabled()) && (await host.evaluate(() => { const a = document.querySelector('#startBalBtn').getBoundingClientRect(); const c = document.querySelector('#startYearBtn').getBoundingClientRect(); return Math.abs(a.top - c.top) < 2; })));
+    await shot(host, '07-tv-lobby-year');
+    // 문항 편집: 질문 문구
+    check('문항 편집에 "올해 있었던 일 · 질문 문구 · 기본" 버튼', (await host.locator('#editYearBtn').textContent()).includes('질문 문구 · 기본'));
+    await host.click('#editYearBtn');
+    await host.waitForSelector('#editor:not([hidden])');
+    check('질문 문구 편집: 기본 문구 "올해 있었던 일 중에 기억에 남는 일을 적어 주세요"', (await host.inputValue('#edText')) === '올해 있었던 일 중에 기억에 남는 일을 적어 주세요' && (await host.locator('#edTitle').textContent()).includes('질문 문구') && (await host.locator('#edTabs [data-v="year"]').evaluate((b) => b.classList.contains('on'))));
+    await host.fill('#edText', '');
+    check('비우면 저장할 수 없음', (await host.locator('#edStatus').textContent()).includes('비어 있어요'));
+    await host.fill('#edText', '가'.repeat(61));
+    check('60자가 넘으면 저장할 수 없음', (await host.locator('#edStatus').textContent()).includes('60자까지'));
+    await host.click('[data-act="ed-save"]');
+    check('틀린 문구는 저장되지 않음(창이 그대로)', await host.locator('#editor').isVisible());
+    await host.fill('#edText', PROMPT);
+    await shot(host, '07-tv-editor-year');
+    await host.click('[data-act="ed-save"]');
+    await host.waitForSelector('#editor', { state: 'hidden' });
+    check('저장하면 "직접 고침"으로 표시, 문구가 바뀜', (await host.locator('#editYearBtn').textContent()).includes('직접 고침') && (await host.evaluate(() => window.__hankyeon.yearPrompt())) === PROMPT);
+    await host.click('#editBalanceBtn');
+    await host.waitForSelector('#editor:not([hidden])');
+    check('편집 창 탭: 밸런스 질문 · 캐치마인드 제시어 · 올해 있었던 일', (await host.locator('#edTabs button:visible').allTextContents()).join('|') === '밸런스 질문|캐치마인드 제시어|올해 있었던 일');
+    await host.click('[data-act="ed-close"]');
+
+    // 시작 → 안내
+    await host.click('#startYearBtn');
+    await waitPhase('intro', 'year');
+    check('로비 "올해 있었던 일 시작" → 안내 화면(GAME 7)', (await host.locator('.intro h1').textContent()) === '올해 있었던 일' && (await host.locator('.intro-no').textContent()) === 'GAME 7' && (await host.locator('#nextLabel').textContent()) === '시작 ▶');
+    await yp[0].page.waitForFunction(() => (document.querySelector('#app h1') || {}).textContent === '올해 있었던 일');
+    await shot(host, '07-tv-year-intro');
+    await shot(yp[0].page, '07-phone-year-intro');
+    await next();
+    await waitPhase('write', 'year');
+    for (const ph of yp) await ph.page.waitForSelector('#yearForm', { timeout: 30000 });
+    {
+      const f = await yp[0].page.evaluate(() => ({ n: document.querySelectorAll('[data-year]').length, q: document.querySelector('.year-q').textContent, max: document.querySelector('[data-year]').maxLength }));
+      check('휴대폰: 적는 칸 2개(설정한 개수), 맨 위에 고친 질문 문구, 한 칸 30자까지', f.n === 2 && f.q === PROMPT && f.max === 30, JSON.stringify(f));
+      check('TV: 질문 문구와 "낸 사람 0/5명", 다음 버튼은 "전체 공개"', (await host.locator('.yw-prompt').textContent()).includes(PROMPT) && (await host.locator('.yw-count').textContent()).includes('0/5명') && (await host.locator('#nextLabel').textContent()) === '전체 공개 ▶' && (await host.locator('.yw-who.wait').count()) === 5);
+    }
+    await shot(yp[0].page, '07-phone-year-write');
+    // 빈 칸으로는 보낼 수 없다
+    await yp[0].page.click('#yearGo');
+    await sleep(300);
+    check('하나도 안 적으면 보내지 않음(안내만)', (await yp[0].page.locator('#toast').textContent()).includes('하나 이상') && !(await host.evaluate(() => { const g = window.__hankyeon.G; return g.year.entries[g.players[0].id]; })));
+    await yp[0].page.fill('[data-year="0"]', '처음으로 마라톤 완주');
+    await yp[0].page.fill('[data-year="1"]', '이사를 두 번 했다');
+    await yp[0].page.click('#yearGo');
+    await yp[1].page.fill('[data-year="0"]', '고양이 입양');
+    await yp[1].page.press('[data-year="0"]', 'Enter'); // 엔터 = 다음 칸
+    check('칸에서 엔터를 누르면 다음 칸으로', (await yp[1].page.evaluate(() => document.activeElement && document.activeElement.dataset.year)) === '1');
+    await yp[1].page.press('[data-year="1"]', 'Enter'); // 마지막 칸에서 엔터 = 보내기
+    await yp[3].page.fill('[data-year="1"]', '회사에서 상 받음'); // 두 번째 칸에만 적어도 된다
+    await yp[3].page.click('#yearGo');
+    await waitHost(() => Object.keys(window.__hankyeon.G.year.entries).length === 3);
+    {
+      const g = await G();
+      const ids = Object.fromEntries(g.players.map((p) => [p.name, p.id]));
+      check('방장이 받은 목록: 민지 2개, 철수 1개, 한켠지기 1개(빈 칸은 빼고)', JSON.stringify(g.year.entries[ids['민지']]) === '["처음으로 마라톤 완주","이사를 두 번 했다"]' && JSON.stringify(g.year.entries[ids['철수']]) === '["고양이 입양"]' && JSON.stringify(g.year.entries[ids['한켠지기']]) === '["회사에서 상 받음"]');
+      await host.waitForFunction(() => document.querySelector('.yw-count').textContent.includes('3/5명'));
+      const tv = await host.locator('#dynView').textContent();
+      check('TV: 제출 현황만(낸 사람 3/5명 · 민지 "2개 냈어요"), 적은 내용은 보이지 않음', tv.includes('3/5명') && (await host.locator('.yw-who.sent', { hasText: '민지' }).textContent()).includes('2개 냈어요') && !['마라톤', '이사를', '고양이', '회사에서'].some((w) => tv.includes(w)) && (await host.locator('#scoreboard .mk.ok').count()) === 3);
+      check('점수판 대신 "참가자"(점수 없는 게임)', (await host.locator('#sideH').textContent()) === '참가자');
+    }
+    await yp[0].page.waitForFunction(() => document.querySelector('[data-bind="yearSent"]').textContent.includes('2개 보냈어요') && document.querySelector('#yearGo').textContent === '고쳐서 다시 보내기', null, { timeout: 5000 }).catch(() => {});
+    check('휴대폰: "2개 보냈어요(고쳐서 다시 보낼 수 있어요)" + 버튼 "고쳐서 다시 보내기"', (await yp[0].page.locator('[data-bind="yearSent"]').textContent()).includes('고쳐서 다시 보낼 수 있어요') && (await yp[0].page.locator('#yearGo').textContent()) === '고쳐서 다시 보내기');
+    await shot(host, '07-tv-year-write');
+    await shot(yp[0].page, '07-phone-year-sent');
+    // 보낸 뒤 고치기 + 새로고침해도 쓰던 글자 유지
+    await yp[0].page.fill('[data-year="1"]', '이사를 두 번이나 했다');
+    await yp[0].page.click('#yearGo');
+    await waitHost(() => { const g = window.__hankyeon.G; return g.year.entries[g.players[0].id][1] === '이사를 두 번이나 했다'; });
+    check('보낸 뒤에도 고쳐서 다시 보내면 바뀜(마지막에 보낸 것)', true);
+    await yp[1].page.reload();
+    await yp[1].page.waitForSelector('#yearForm', { timeout: 30000 });
+    check('휴대폰을 새로고침해도 적은 글자가 그대로', (await yp[1].page.inputValue('[data-year="0"]')) === '고양이 입양');
+    await yp[4].page.fill('[data-year="0"]', '첫 차 구입');
+    await yp[4].page.click('#yearGo');
+    await waitHost(() => Object.keys(window.__hankyeon.G.year.entries).length === 4);
+    // 전체 공개
+    await host.click('.yw-open');
+    await waitPhase('board', 'year');
+    const items = ['처음으로 마라톤 완주', '이사를 두 번이나 했다', '고양이 입양', '회사에서 상 받음', '첫 차 구입'];
+    {
+      const texts = await host.locator('.yb-card p').allTextContents();
+      const tv = await host.locator('#dynView').textContent();
+      const g = await G();
+      check('전체 공개: 모두가 적은 5개가 한 화면에', texts.length === 5 && items.every((t) => texts.includes(t)) && (await host.locator('.yb-head .tt-count').textContent()) === '이름 공개 0/5', texts.join(' | '));
+      check('적은 사람 이름은 숨김(TV 어디에도 이름 없음), 옆 참가자 칸도 숨김', !g.players.some((p) => tv.includes(p.name)) && (await host.locator('.yb-card.closed').count()) === 5 && !(await host.locator('#side').isVisible()));
+      check('순서를 섞어서 보여 줌(방장이 정한 목록 순서 = 화면 순서)', JSON.stringify(g.year.list.map((x) => x.text)) === JSON.stringify(texts));
+      check('휴대폰에 남이 적은 내용·이름은 보내지 않음', await yp[2].page.evaluate(() => { const q = window.__play.S.q; return !JSON.stringify(q).includes('마라톤') && Array.isArray(q.mine) && q.mine.length === 0; }));
+    }
+    await yp[0].page.waitForSelector('[data-bind="yearMine"] li');
+    check('휴대폰(공개 단계): "TV 화면을 봐 주세요" + 내가 적은 2개는 "아직 비밀"', (await yp[0].page.locator('#app').textContent()).includes('TV 화면을 봐 주세요') && (await yp[0].page.locator('.year-list li').count()) === 2 && (await yp[0].page.locator('.year-list li.open').count()) === 0);
+    check('적지 않은 사람 휴대폰: "이번에는 적은 일이 없어요"', (await yp[2].page.locator('[data-bind="yearMine"]').textContent()).includes('적은 일이 없어요'));
+    await host.keyboard.press('Space');
+    await sleep(500);
+    check('공개 목록에서는 스페이스바로 넘어가지 않음(실수 방지)', (await G()).phase === 'board');
+    await shot(host, '07-tv-year-board');
+    await shot(yp[0].page, '07-phone-year-board');
+    // 하나씩 공개 → 되돌리기
+    const at = async (text) => host.locator('.yb-card', { hasText: text });
+    await (await at('처음으로 마라톤 완주')).click();
+    await host.waitForFunction(() => document.querySelectorAll('.yb-card.open').length === 1);
+    check('항목을 누르면 그 항목만 쓴 사람 이름 공개("민지")', (await (await at('처음으로 마라톤 완주')).locator('.yb-who b').textContent()) === '민지' && (await host.locator('.yb-head .tt-count').textContent()) === '이름 공개 1/5' && (await host.locator('.yb-card.closed').count()) === 4);
+    await yp[0].page.waitForSelector('.year-list li.open');
+    check('휴대폰: 내 항목이 공개되면 "공개됐어요"', (await yp[0].page.locator('.year-list li.open').textContent()).includes('처음으로 마라톤 완주') && (await yp[0].page.locator('.year-list li.open em').textContent()).includes('공개됐어요'));
+    await (await at('고양이 입양')).click();
+    await host.waitForFunction(() => document.querySelectorAll('.yb-card.open').length === 2);
+    await (await at('고양이 입양')).click(); // 잘못 눌렀을 때: 다시 누르면 가림
+    await host.waitForFunction(() => document.querySelectorAll('.yb-card.open').length === 1);
+    check('다시 누르면 이름을 도로 가림(되돌리기)', !(await host.locator('#dynView').textContent()).includes('철수') && (await (await at('고양이 입양')).locator('.yb-who').textContent()).includes('누구일까'));
+    await (await at('회사에서 상 받음')).click();
+    await (await at('첫 차 구입')).click();
+    await host.waitForFunction(() => document.querySelectorAll('.yb-card.open').length === 3);
+    check('공개한 항목은 이름이 붙은 채 남음(3개)', (await host.locator('.yb-card.open .yb-who b').allTextContents()).sort().join(',') === ['민지', '한켠지기', '늦은이'].sort().join(','));
+    await shot(host, '07-tv-year-board-open');
+    await shot(yp[0].page, '07-phone-year-board-open');
+    await host.click('[data-act="year-hide"]');
+    await host.waitForFunction(() => document.querySelectorAll('.yb-card.open').length === 0);
+    check('"이름 모두 가리기"로 전부 다시 가림', (await host.locator('.yb-head .tt-count').textContent()) === '이름 공개 0/5');
+    await yp[0].page.waitForFunction(() => !document.querySelector('.year-list li.open'));
+    await (await at('이사를 두 번이나 했다')).click();
+    await host.waitForFunction(() => document.querySelectorAll('.yb-card.open').length === 1);
+    // 공개 단계에 휴대폰이 보내도 목록은 바뀌지 않는다
+    check('공개 단계에는 휴대폰 입력 화면이 없음(목록 고정)', (await yp[2].page.locator('#yearForm').count()) === 0);
+    await host.click('.yb-head [data-act="next"]');
+    await waitPhase('menu');
+    check('"다 봤어요" → 게임 고르기("1번 했어요")', (await host.locator('.game-card[data-v="year"] .gc-done').textContent()).includes('1번'));
+    // 한 번 더 하면 적었던 내용이 그대로 남아 있고(휴대폰에서 고칠 수 있다), 공개 목록은 새로 섞는다
+    await host.click('[data-act="game"][data-v="year"]');
+    await waitPhase('intro', 'year');
+    await next();
+    await waitPhase('write', 'year');
+    await yp[0].page.waitForSelector('#yearForm');
+    check('한 번 더: 전에 적은 내용이 휴대폰 칸과 TV 제출 현황에 그대로(4/5명)', (await yp[0].page.inputValue('[data-year="1"]')) === '이사를 두 번이나 했다' && (await host.locator('.yw-count').textContent()).includes('4/5명') && (await G()).year.shown.length === 0);
+    await next();
+    await waitPhase('board', 'year');
+    check('스페이스바·다음 버튼("전체 공개 ▶")으로도 공개', (await host.locator('.yb-card').count()) === 5 && (await host.locator('.yb-card.open').count()) === 0);
+    await sleep(450);
+    await host.click('.yb-head [data-act="next"]');
+    await waitPhase('menu');
+  }
 
   // ───────── 5. 끝내기 ─────────
   step('5. 끝내기(시상·순위 없이 마무리 인사)');
@@ -1308,7 +1467,7 @@ try {
   await host.click('[data-act="menu"]');
   await waitPhase('menu');
   {
-    const KEYS = ['hankyeon-me-v1', 'hankyeon-draft-v1', 'hankyeon-tastes-v1'];
+    const KEYS = ['hankyeon-me-v1', 'hankyeon-draft-v1', 'hankyeon-tastes-v1', 'hankyeon-year-v1'];
     const stored = (page) => page.evaluate((keys) => keys.map((k) => localStorage.getItem(k)), KEYS);
     const firstScreen = (page) => page.evaluate(() => ({ name: document.querySelector('#nameInput').value, note: (document.querySelector('.reset-note') || {}).textContent || '', room: (document.querySelector('.room-line') || {}).textContent || '', url: location.search }));
     const tasteBoxes = (page) => page.evaluate(() => [...document.querySelectorAll('[data-taste]')].map((el) => el.value).join('|'));
@@ -1345,12 +1504,13 @@ try {
     const before = await G();
     const beforeQr = await host.locator('#qr').innerHTML();
     const beforeUrl = await host.locator('#joinUrl').textContent();
+    check('리셋 전: 올해 있었던 일에 적은 기록이 있음(TV·휴대폰)', !!before.year && Object.keys(before.year.entries).length >= 3 && before.year.list.length >= 4 && offStored[3] !== null);
     check('리셋 전: 참가자 5명(1명은 연결 끊김), 휴대폰에 기록이 남아 있음', before.players.length === 5 && before.players.filter((p) => p.connected).length === 4 && JSON.parse(offStored[0]).name === '영희' && JSON.parse(offStored[0]).epoch === before.epoch);
 
     // 확인 창: 실수로 눌러도 바로 지워지지 않는다
     await openReset();
     const cf = (await host.locator('.cf-box').innerText()).replace(/\s+/g, ' ');
-    check('확인 창: "참가자·취향·밸런스 답·점수가 모두 지워지고 모두 처음부터 다시 입장해요"', cf.includes('참가자·취향·밸런스 답·점수가 모두 지워지고 모두 처음부터 다시 입장해요') && cf.includes(`방 코드 ${before.code}`) && cf.includes('5명'), cf);
+    check('확인 창: "참가자·취향·밸런스 답·올해 있었던 일·점수가 모두 지워지고 모두 처음부터 다시 입장해요"', cf.includes('참가자·취향·밸런스 답·올해 있었던 일·점수가 모두 지워지고 모두 처음부터 다시 입장해요') && cf.includes(`방 코드 ${before.code}`) && cf.includes('5명'), cf);
     check('확인 창의 초점은 "취소"(실수 방지)', (await host.evaluate(() => document.activeElement && document.activeElement.id)) === 'cfNo');
     await shot(host, '06-tv-reset-confirm');
     await host.keyboard.press('Space');
@@ -1371,7 +1531,7 @@ try {
     await host.click('#cfYes');
     await waitHost(() => window.__hankyeon.G.players.length === 0);
     const after = await G();
-    check('리셋(TV): 참가자·취향·밸런스 답·점수·진행 기록이 비워지고 대기 화면으로', after.phase === 'lobby' && after.players.length === 0 && !after.played && after.round === 0 && Object.keys(after.counts).length === 0 && after.balShown.length === 0 && after.usedWords.length === 0 && after.tasteOrder.length === 0 && after.balance === null && after.draw === null && (await host.locator('#playerCount').textContent()).startsWith('0/') && (await host.locator('.slot.ready').count()) === 0 && !(await host.locator('#confirm').isVisible()));
+    check('리셋(TV): 참가자·취향·밸런스 답·올해 있었던 일·점수·진행 기록이 비워지고 대기 화면으로', after.phase === 'lobby' && after.players.length === 0 && !after.played && after.round === 0 && Object.keys(after.counts).length === 0 && after.balShown.length === 0 && after.usedWords.length === 0 && after.tasteOrder.length === 0 && after.balance === null && after.draw === null && after.year === null && (await host.locator('#playerCount').textContent()).startsWith('0/') && (await host.locator('.slot.ready').count()) === 0 && !(await host.locator('#confirm').isVisible()));
     check('리셋(TV): 방 코드·QR·참가 주소는 그대로', after.code === before.code && (await host.locator('#code').textContent()) === before.code && (await host.locator('#qr').innerHTML()) === beforeQr && (await host.locator('#joinUrl').textContent()) === beforeUrl);
     check('리셋 뒤에도 그림 시간은 60초', after.settings.drawSec === 60 && (await host.locator('[data-k="drawSec"].on').textContent()) === '60초');
     check('리셋(TV): 설정과 고친 밸런스 질문·제시어는 유지', JSON.stringify(after.settings) === JSON.stringify(before.settings) && (await pool()).map((q) => q.a).join(',') === '산타,눈사람,트리' && (await words()).length === 4 && (await host.locator('#editBalanceBtn').textContent()).includes('3개 · 직접 고침'));
@@ -1386,7 +1546,7 @@ try {
     for (const ph of live) { screens.push(await firstScreen(ph.page)); stores.push(await stored(ph.page)); }
     check('리셋(휴대폰): 연결된 폰 모두 첫 화면(이름 입력)으로, 이름 칸은 비어 있고 "새로 시작했어요" 안내', screens.every((v) => v.name === '' && v.note.includes('새로 시작했어요')), JSON.stringify(screens[0]));
     check('리셋(휴대폰): 방 코드는 채워 둔 채로', screens.every((v) => v.room.includes(before.code) && v.url.includes(`room=${before.code}`)));
-    check('리셋(휴대폰): 저장된 이름·취향·답(localStorage)이 지워짐', stores.every((v) => v.every((x) => x === null)), JSON.stringify(stores[0]));
+    check('리셋(휴대폰): 저장된 이름·취향·답·올해 있었던 일(localStorage)이 지워짐', stores.every((v) => v.every((x) => x === null)), JSON.stringify(stores[0]));
     await shot(phones[0].page, '06-phone-reset-first');
 
     // 같은 휴대폰·같은 이름으로 다시 입장 → 새 참가자

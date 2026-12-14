@@ -56,6 +56,18 @@ export function parseBalance(text) {
  *   제시어 / 초성 끔   ← 이 문제는 초성 힌트를 보여 주지 않는다
  * items: 쓸 수 있는 제시어(같은 말은 한 번만), list: 제시어별 { w, topic, hint }, bad: 쓸 수 없는 줄
  */
+// '올해 있었던 일' 게임: 한 줄 글자 수와 휴대폰에 보이는 질문 문구(관리자가 문항 편집에서 바꿀 수 있다)
+export const YEAR_MAX = 30;
+export const YEAR_PROMPT_MAX = 60;
+export const YEAR_PROMPT_DEFAULT = '올해 있었던 일 중에 기억에 남는 일을 적어 주세요';
+/** '올해 있었던 일' 질문 문구를 검사한다. 여러 줄로 적어도 한 줄로 이어 붙인다. */
+export function checkYearText(text) {
+  const line = String(text || '').replace(/\s+/g, ' ').trim();
+  if (!line) return { items: [], bad: [] };
+  if ([...line].length > YEAR_PROMPT_MAX) return { items: [], bad: [{ line: 1, text: line }] };
+  return { items: [line], bad: [] };
+}
+
 export const WORD_MAX = 12;
 export const TOPIC_MAX = 8;
 const HINT_OFF = /^(초성|힌트)\s*(힌트)?\s*(끔|끄기|없음|안\s*보이기|x|off)$/i;
