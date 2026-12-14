@@ -78,13 +78,14 @@ const overflow = () => set(() => {
   if (side.getBoundingClientRect().height) inside(side, '*', 'side ');
   const ed = document.querySelector('#editor');
   if (!ed.hidden) inside(document.documentElement, '.ed-box, .ed-box *:not(.ed-rows *)', 'editor '); // 제시어 목록(.ed-rows)은 안에서 스크롤된다
+  if (!document.querySelector('#order').hidden) inside(document.documentElement, '.or-box, .or-box *:not(.or-list *)', 'order '); // 차례 목록(.or-list)은 안에서 스크롤된다
   if (!document.querySelector('#confirm').hidden) inside(document.documentElement, '.cf-box, .cf-box *', 'confirm ');
   // 글자가 잘린 이름·제목이 있는지(말줄임 허용 요소는 제외)
-  for (const el of document.querySelectorAll('.game-card b, .bal-card p, .q-title, .lobby-title, .menu-head h1, .bye h1, .tt-head h1, .tt-name span, .br .q-title, .br-nav .btn, .btn-game, .lobby-actions .btn, .dv-banner .btn, .dv-count, .dv-step-note, .dv-topic b, .ed-hint span, .ed-add .btn, .ed-actions .btn')) {
+  for (const el of document.querySelectorAll('.game-card b, .bal-card p, .q-title, .lobby-title, .menu-head h1, .bye h1, .tt-head h1, .tt-name span, .br .q-title, .br-nav .btn, .btn-game, .lobby-actions .btn, .dv-banner .btn, .dv-count, .dv-step-note, .dv-topic b, .ed-hint span, .ed-add .btn, .ed-actions .btn, .io-btn, .io-label, .or-count')) {
     if (el.getBoundingClientRect().width && el.scrollWidth > el.clientWidth + 2) out.push('잘림 ' + el.className);
   }
   // 취향 카드·밸런스 답 표: 글자가 제 칸 밖으로 나가거나 잘리지 않는지
-  for (const box of document.querySelectorAll('.tt-card, .tt-card li, .bal-card, .cf-box, .lobby-actions, .dv-feed, .dv-list, .dv-banner, .dv-head, .dv-head-row, .ed-row, .ed-add, .ed-actions')) {
+  for (const box of document.querySelectorAll('.tt-card, .tt-card li, .bal-card, .cf-box, .lobby-actions, .dv-feed, .dv-list, .dv-banner, .dv-head, .dv-head-row, .ed-row, .ed-add, .ed-actions, .dv-nextrow, .or-row, .intro-order')) {
     const m = box.getBoundingClientRect();
     for (const el of box.children) {
       const r = el.getBoundingClientRect();
@@ -200,8 +201,34 @@ await scene('xmas-balance-show', (G) => { G.stage = 'balance'; G.phase = 'show';
 await set(`window.__hankyeon.G.balance.list[0].votes = ${JSON.stringify(longBal.votes)};`);
 await scene('xmas-balance-reveal', (G) => { G.phase = 'reveal'; });
 await scene('xmas-balance-onesided', (G) => { G.balance.list[0] = { a: '예쁜 잔에 평범한 술', b: '종이컵에 비싼 술', votes: { 1: 'a', 2: 'a', 3: 'a', 4: 'a', 5: 'a', 6: 'a', 7: 'a', 8: 'a' } }; });
+// 캐치마인드 안내 화면의 그리는 순서(8명 × 2바퀴 = 16번)와 순서 정하기 창
+await scene('xmas-draw-intro-order', (G) => { G.stage = 'draw'; G.phase = 'intro'; G.round = 2; G.settings.laps = 2; G.drawPlan = null; G.deadline = null; });
+await page.click('.intro-order [data-act="ord-open"]');
+await scene('xmas-order-plan', null, '08-tv-draw-order-16');
+{
+  const info = await set(() => {
+    const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
+    const rows = [...document.querySelectorAll('#orList .or-row')];
+    const list = document.querySelector('#orList');
+    return { rows: rows.length, cols: new Set(rows.map((r) => Math.round(r.getBoundingClientRect().left))).size, font: parseFloat(getComputedStyle(rows[0].querySelector('select')).fontSize) / rem, scroll: list.scrollHeight > list.clientHeight + 1, strip: document.querySelector('.intro-order .io-label').textContent.trim(), count: document.querySelector('#orCount').textContent };
+  });
+  const ok = info.rows === 12 && info.cols === 2 && info.font >= 1.1 && !info.scroll && info.strip.includes('12번') && info.count === '모두 12번'; // 연결이 끊긴 1명, 아직 입장 중인 1명은 기본 순서에서 빠진다(6명 × 2바퀴)
+  if (!ok) bad++;
+  console.log(`${tag} 그리는 순서 창(시작 전): ${info.rows}번, ${info.cols}줄, 글자 ${info.font.toFixed(2)}rem, 스크롤 ${info.scroll ? '있음' : '없음'} ${ok ? 'OK' : '확인 필요'}`);
+}
+for (let i = 0; i < 9; i++) await page.click('[data-act="ord-add"]');
+await scene('xmas-order-plan-many');
+await page.click('[data-act="ord-close"]');
+await scene('xmas-draw-intro-order-many');
+{
+  const strip = await set(() => document.querySelector('.intro-order').textContent.replace(/\s+/g, ' ').trim());
+  const ok = strip.includes('21번') && strip.includes('외') && strip.includes('순서 정하기');
+  if (!ok) bad++;
+  console.log(`${tag} 안내 화면 그리는 순서 줄(21번): "${strip}" ${ok ? 'OK' : '확인 필요'}`);
+}
+await set(() => { const G = window.__hankyeon.G; G.settings.laps = 1; G.drawPlan = null; });
 // 캐치마인드: 그리는 사람 1명 + 맞히는 사람 7명(가장 많은 경우). 그리는 중 → 그리기 끝 → 답 공개 → 정답 공개
-await set((G) => { const g = window.__hankyeon.G; g.stage = 'draw'; g.phase = 'drawing'; g.deadline = Date.now() + 12000; g.totalMs = 60000; g.draw = { order: [1, 2, 3, 4, 5, 6, 7, 8], lap: 0, pos: 2, results: [], turn: { drawer: 3, choices: [], word: '크리스마스 케이크', topic: '크리스마스 음식', hintOk: true, answers: { 1: { text: '크리스마스케이크', frac: 0.7 }, 4: { text: '크리스마스 케이크', frac: 0.4 }, 5: { text: '생일 케이크', frac: 0.5 }, 8: { text: '크리스마스 케익', frac: 0.2 } }, guessed: {}, hintOn: true } }; g.gains = {}; window.__hankyeon.render(); });
+await set((G) => { const g = window.__hankyeon.G; g.stage = 'draw'; g.phase = 'drawing'; g.deadline = Date.now() + 12000; g.totalMs = 60000; g.draw = { order: [1, 2, 3, 4, 5, 6, 7, 8], pos: 2, results: [], turn: { drawer: 3, choices: [], word: '크리스마스 케이크', topic: '크리스마스 음식', hintOk: true, answers: { 1: { text: '크리스마스케이크', frac: 0.7 }, 4: { text: '크리스마스 케이크', frac: 0.4 }, 5: { text: '생일 케이크', frac: 0.5 }, 8: { text: '크리스마스 케익', frac: 0.2 } }, guessed: {}, hintOn: true } }; g.gains = {}; window.__hankyeon.render(); });
 await scene('xmas-draw');
 {
   const info = await set(() => ({ rows: document.querySelectorAll('#dvFeed .fi').length, sent: document.querySelectorAll('#dvFeed .fi.sent').length, count: document.querySelector('.dv-count').textContent.trim(), leak: ['케이크', '케익'].some((w) => document.querySelector('#drawView').textContent.includes(w)), hint: document.querySelector('#dvHint').textContent.replace(/\s/g, '') }));
@@ -244,6 +271,19 @@ await scene('xmas-draw-answers', (G) => { G.phase = 'answers'; }, '08-tv-draw-an
   console.log(`${tag} 캐치마인드 답 공개 7명: 답 ${info.rows}개, 맞힘 표시 ${info.marks}개, 답 글자 ${info.font.toFixed(2)}rem, 버튼 ${info.btns} ${ok ? 'OK' : '확인 필요'}`);
 }
 await scene('xmas-draw-reveal', (G) => { G.phase = 'reveal'; const t = G.draw.turn; t.guessed = { 1: { pts: 120 }, 4: { pts: 90 } }; t.answers[8].close = true; t.correct = 2; t.total = 7; t.drawerPts = 43; G.gains = { 1: 120, 4: 90, 3: 43 }; }, '08-tv-draw-reveal-8p');
+// 정답 공개 화면의 "다음 차례 · 한 번 더 · 순서 바꾸기" 줄: 긴 이름일 때 + 게임 중 순서 창
+// (그리는 사람 이름이 8자면 옆 칸의 "…님이 그려요"가 두 줄이 되므로, 이 장면에서는 세 줄짜리 긴 답을 짧게 바꿔 둔다)
+await scene('xmas-draw-reveal-next', (G) => { G._n3 = G.players[2].name; G.players[2].name = '산타할아버지최고'; G._a6 = G.draw.turn.answers[6].text; G.draw.turn.answers[6].text = '딸기 케이크'; G.draw.order = [1, 2, 3, 1, 5, 6, 8, 3, 4]; });
+{
+  const info = await set(() => { const rem = parseFloat(getComputedStyle(document.documentElement).fontSize); const b = document.querySelector('#dvBanner').getBoundingClientRect(); const c = document.querySelector('#board').getBoundingClientRect(); return { next: document.querySelector('.dv-next').textContent, again: document.querySelector('#dvAgainBtn').textContent.trim(), font: parseFloat(getComputedStyle(document.querySelector('#dvAgainBtn')).fontSize) / rem, cover: b.height / c.height, turn: document.querySelector('#dvTurn').textContent }; });
+  const ok = info.next === '다음 차례 · 가정동 불주먹' && info.again === '🔁 산타할아버지최고 한 번 더' && info.font >= 0.9 && info.cover < 0.3 && info.turn === '그림 3/9';
+  if (!ok) bad++;
+  console.log(`${tag} 정답 공개 화면 다음 차례 줄: "${info.next}" / "${info.again}", 글자 ${info.font.toFixed(2)}rem, 그림을 가리는 높이 ${(info.cover * 100).toFixed(0)}% ${ok ? 'OK' : '확인 필요'}`);
+}
+await page.click('#dvOrderBtn');
+await scene('xmas-order-game');
+await page.click('[data-act="ord-close"]');
+await set(() => { const G = window.__hankyeon.G; G.players[2].name = G._n3; delete G._n3; G.draw.turn.answers[6].text = G._a6; delete G._a6; G.draw.order = [1, 2, 3, 4, 5, 6, 7, 8]; window.__hankyeon.render(); });
 // 맞히는 사람이 적을 때(3명)는 한 줄에 한 명씩 크게
 await scene('xmas-draw-answers-4', (G) => { G._all = G.players; G.players = G._all.slice(0, 4); G.phase = 'answers'; const t = G.draw.turn; t.guessed = {}; G.gains = {}; });
 await set(() => { const G = window.__hankyeon.G; G.players = G._all; delete G._all; });

@@ -118,6 +118,23 @@
     </div>
   </div>
 
+  <!-- 캐치마인드 그리는 순서 (캐치마인드 안내 화면과 그림 사이에 열림) -->
+  <div id="order" hidden>
+    <div class="or-box" role="dialog" aria-label="그리는 순서">
+      <div class="ed-head"><h2>🖌 그리는 순서</h2><span id="orCount" class="or-count"></span></div>
+      <p id="orHelp" class="ed-help"></p>
+      <div id="orList" class="or-list"></div>
+      <div class="ed-actions">
+        <button id="orAdd" class="btn btn-ghost" data-act="ord-add">＋ 차례 추가</button>
+        <button id="orAgain" class="btn btn-ghost" data-act="ord-again" hidden></button>
+        <button id="orShuffle" class="btn btn-ghost" data-act="ord-shuffle">🔀 섞기</button>
+        <button id="orDefault" class="btn btn-ghost" data-act="ord-default">↺ 입장 순서대로</button>
+        <span class="ed-gap"></span>
+        <button class="btn btn-primary" data-act="ord-close">완료</button>
+      </div>
+    </div>
+  </div>
+
   <!-- 문항 편집: 밸런스 질문 · 캐치마인드 제시어 (로비에서만 열림) -->
   <div id="editor" hidden>
     <div class="ed-box" role="dialog" aria-label="문항 편집">

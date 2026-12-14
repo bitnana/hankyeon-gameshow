@@ -106,6 +106,7 @@ function freshState(code) {
     round: 0, // 지금까지 시작한 게임 수
     balShown: [], // TV에 이미 공개한 밸런스 질문
     usedWords: [],
+    drawPlan: null, // 캐치마인드 안내 화면에서 방장이 정한 그리는 순서(참가자 id 목록). null이면 입장 순서대로
     show: null, // 취향 보기 화면: { from: 'lobby'|'menu', tab: 'tastes'|'bal', q: 밸런스 결과에서 보는 문항 번호, who: 고른 사람 이름 공개 여부 }
     tasteOrder: [], // 취향 카드 순서(참가자 id를 섞은 순서). 화면을 다시 열어도 그대로다
     tasteShown: [], // 이름을 공개한 카드(참가자 id)
@@ -361,6 +362,7 @@ function resetAll() {
   $('#dvFeed').innerHTML = '';
   $('#dvFeed').dataset.html = '';
   $('#editor').hidden = true;
+  $('#order').hidden = true;
   lastTickSec = null;
   sfx.start();
   sync();
@@ -461,7 +463,10 @@ function onProfile(p, m) {
 
 /** 캐치마인드 도중에 합류한 사람은 그리는 순서 맨 뒤에 넣는다. */
 function joinDrawOrder(p) {
-  if (ready(p) && G.stage === 'draw' && G.draw && G.phase !== 'intro' && !G.draw.order.includes(p.id)) G.draw.order.push(p.id);
+  if (!ready(p) || G.stage !== 'draw') return;
+  if (G.phase === 'intro') {
+    if (G.drawPlan && !G.drawPlan.includes(p.id)) G.drawPlan.push(p.id); // 순서를 정해 둔 뒤에 온 사람
+  } else if (G.draw && !G.draw.order.includes(p.id)) G.draw.order.push(p.id);
 }
 
 // ───────────────────────── 진행 ─────────────────────────
@@ -520,6 +525,7 @@ function pickGame(stage) {
 
 function gotoIntro(stage) {
   clearTimeout(closeTimer);
+  if (stage === 'draw') G.drawPlan = null; // 그리는 순서는 판마다 새로 정한다(기본: 입장 순서대로)
   G.stage = stage;
   G.phase = 'intro';
   G.deadline = null;
@@ -595,8 +601,17 @@ function buildLie() {
   };
 }
 
+/** 그리는 순서의 기본값: 입장한 순서대로, 설정한 바퀴 수만큼 */
+function defaultOrder() {
+  const ids = connected().filter(ready).map((p) => p.id);
+  return Array.from({ length: G.settings.laps }, () => ids).flat();
+}
+
+/** order: 차례마다 그릴 사람(같은 사람이 여러 번 나올 수 있다). pos: 지금 차례 */
 function buildDraw() {
-  G.draw = { order: shuffle(connected().filter(ready).map((p) => p.id)), lap: 0, pos: -1, turn: null, results: [] };
+  const plan = (G.drawPlan || []).filter((id) => { const p = P(id); return !!p && ready(p); });
+  G.draw = { order: plan.length ? plan : defaultOrder(), pos: -1, turn: null, results: [] };
+  G.drawPlan = null;
 }
 
 function nextItem() {
@@ -696,20 +711,27 @@ function closeVote() {
 }
 
 // ── 캐치마인드 ──
-const turnNo = () => G.draw.lap * G.draw.order.length + G.draw.pos + 1;
-const turnTotal = () => G.draw.order.length * G.settings.laps;
+const turnNo = () => G.draw.pos + 1;
+const turnTotal = () => G.draw.order.length;
+/** 지금 차례 다음에 그릴 사람(끊긴 사람 차례는 건너뛴다). 없으면 null */
+function nextDrawer() {
+  const d = G.draw;
+  for (let i = d.pos + 1; i < d.order.length; i++) {
+    const p = P(d.order[i]);
+    if (p && p.connected && ready(p)) return p;
+  }
+  return null;
+}
 const isDrawing = (p) => G.phase === 'drawing' && G.draw && G.draw.turn && G.draw.turn.drawer === p.id;
 
 function nextTurn() {
   const d = G.draw;
-  for (let guard = 0; guard < 200; guard++) {
-    d.pos++;
-    if (d.pos >= d.order.length) { d.lap++; d.pos = 0; }
-    if (!d.order.length || d.lap >= G.settings.laps) break;
+  while (++d.pos < d.order.length) {
     const p = P(d.order[d.pos]);
     if (p && p.connected && ready(p)) return startPick(p); // 끊긴 사람 차례는 건너뛴다
   }
-  finishStage();
+  d.pos = d.order.length - 1;
+  finishStage(); // 정한 순서가 모두 끝났다
 }
 
 function startPick(p) {
@@ -1260,8 +1282,20 @@ function viewIntro() {
     <div class="intro-emoji">${m.emoji}</div>
     <h1>${m.title}</h1>
     <ul>${m.desc.map((d) => `<li>${d}</li>`).join('')}</ul>
-    <p class="intro-hint">방장이 <b>시작</b>을 누르면 출발해요</p>
+    ${G.stage === 'draw' ? `<div class="intro-order">${introOrder()}</div>` : '<p class="intro-hint">방장이 <b>시작</b>을 누르면 출발해요</p>'}
   </div>`;
+}
+
+/** 캐치마인드 안내 화면의 '그리는 순서' 한 줄. 길면 앞쪽만 보여 준다. */
+function introOrder() {
+  const names = orderList().map((id) => P(id)).filter(Boolean).map((p) => p.name);
+  let n = 0;
+  let len = 0;
+  while (n < names.length && (n < 2 || len + names[n].length <= 30)) { len += names[n].length + 2; n++; }
+  const rest = names.length - n;
+  return `<span class="io-label">🖌 그리는 순서 <small>${names.length}번</small></span>
+    <span class="io-list">${names.slice(0, n).map((x) => `<b>${esc(x)}</b>`).join('<i>→</i>')}${rest ? `<i>…</i><small>외 ${rest}번</small>` : ''}</span>
+    <button class="btn btn-ghost io-btn" data-act="ord-open">순서 정하기</button>`;
 }
 
 /** 게임 고르기: 방장이 다음에 할 게임을 고른다. 같은 게임을 다시 골라도 된다. */
@@ -1496,6 +1530,12 @@ function renderDyn() {
     el.innerHTML = html;
     ttFlip = new Set();
   }
+  // 캐치마인드 안내 화면의 그리는 순서는 순서를 고치거나 사람이 들어올 때마다 그 줄만 다시 그린다.
+  const io = $('.intro-order', el);
+  if (io && G.phase === 'intro' && G.stage === 'draw') {
+    const html = introOrder();
+    if (io.dataset.html !== html) { io.dataset.html = html; io.innerHTML = html; }
+  }
   const count = $('[data-bind="count"]', el);
   if (count && it) {
     count.textContent = G.stage === 'balance'
@@ -1591,8 +1631,13 @@ function renderDraw() {
     $('#dvHintLabel').textContent = '정답';
     $('#dvHint').innerHTML = `<span class="answer">${esc(t.word)}</span>`;
     $('#dvHint').className = 'dv-hint';
-    banner.dataset.html = '';
-    banner.innerHTML = `<span>정답은 <b>${esc(t.word)}</b></span><span>맞힌 사람 ${t.correct}/${t.total}명</span><span>${dn} <em>+${t.drawerPts}</em></span>`;
+    const nx = nextDrawer();
+    const again = G.draw.order[G.draw.pos + 1] === t.drawer;
+    const html = `<span>정답은 <b>${esc(t.word)}</b></span><span>맞힌 사람 ${t.correct}/${t.total}명</span><span>${dn} <em>+${t.drawerPts}</em></span>
+      <div class="dv-nextrow"><span class="dv-next">${nx ? `다음 차례 · <b>${esc(nx.name)}</b>` : '마지막 그림이에요'}</span>
+        <button id="dvAgainBtn" class="btn" data-act="ord-again" ${again ? 'disabled' : ''}>${again ? '✓' : '🔁'} ${dn} 한 번 더</button>
+        <button id="dvOrderBtn" class="btn" data-act="ord-open">🖌 순서 바꾸기</button></div>`;
+    if (banner.dataset.html !== html) { banner.dataset.html = html; banner.innerHTML = html; }
   }
 }
 
@@ -1636,7 +1681,8 @@ function render() {
   else renderDyn();
   renderScoreboard();
   renderWork();
-  const lastDraw = drawMode && turnNo() >= turnTotal();
+  renderOrder();
+  const lastDraw = drawMode && !nextDrawer();
   $('#nextLabel').textContent = {
     intro: '시작 ▶', show: '결과 공개 ▶', vote: '지금 마감 ⏹', pick: '아무거나 고르기', drawing: '그만 그리기 ⏹',
     closed: '답 공개 ▶', answers: '정답 공개 ▶', reveal: drawMode && !lastDraw ? '다음 그림 ▶' : '다음 ▶', resume: '이어서 하기 ▶',
@@ -1739,6 +1785,12 @@ document.addEventListener('click', (e) => {
     G.settings.mode = b.dataset.v;
     renderLobbyStatic(); // QR 주소가 모드에 따라 달라진다
     sync();
+  } else if (act === 'ord-open') {
+    openOrder();
+  } else if (act === 'ord-close') {
+    closeOrder();
+  } else if (act.startsWith('ord-')) {
+    orderAct(act, Number(b.dataset.i));
   } else if (act === 'ed-open') {
     openEditor(b.dataset.v);
   } else if (act === 'ed-tab') {
@@ -1778,6 +1830,122 @@ document.addEventListener('click', (e) => {
     newRoom();
   }
 });
+
+// ───────────────────────── 그리는 순서(캐치마인드) ─────────────────────────
+// 안내 화면에서는 시작 전 순서(G.drawPlan)를, 게임 중에는 남은 차례(G.draw.order의 지금 차례 뒤)를 고친다.
+const ORDER_MAX = 40;
+const orderEditable = () => G.stage === 'draw' && (G.phase === 'intro' || (!!G.draw && DRAW_PHASES.includes(G.phase)));
+const inPlan = () => G.phase === 'intro';
+const orderList = () => (inPlan() ? G.drawPlan || defaultOrder() : G.draw.order);
+/** 이 번호 앞의 차례는 이미 그렸거나 그리는 중이라 고칠 수 없다. */
+const orderLock = () => (inPlan() ? 0 : G.draw.pos + 1);
+
+function setOrder(list) {
+  if (inPlan()) G.drawPlan = list;
+  else G.draw.order = list;
+  sync();
+}
+
+function orderAct(act, i) {
+  if (!orderEditable()) return;
+  const lock = orderLock();
+  const list = orderList().slice();
+  const swap = (a, b) => { [list[a], list[b]] = [list[b], list[a]]; };
+  if (act === 'ord-add') {
+    // 차례를 가장 적게 받은 사람(같으면 먼저 입장한 사람)을 맨 뒤에 넣는다. 누구로 할지는 목록에서 바꾼다.
+    const all = G.players.filter(ready);
+    const cand = all.some((p) => p.connected) ? all.filter((p) => p.connected) : all; // 연결이 끊긴 사람은 되도록 넣지 않는다
+    if (list.length >= ORDER_MAX || !cand.length) return;
+    const count = (id) => list.filter((x) => x === id).length;
+    list.push(cand.slice().sort((a, b) => count(a.id) - count(b.id))[0].id);
+  } else if (act === 'ord-again') {
+    // 지금 그린 사람을 바로 다음 차례에 한 번 더
+    const t = G.draw && G.draw.turn;
+    if (inPlan() || !t || list.length >= ORDER_MAX || list[lock] === t.drawer) return;
+    list.splice(lock, 0, t.drawer);
+  } else if (act === 'ord-del') {
+    if (i < lock || i >= list.length) return;
+    list.splice(i, 1);
+  } else if (act === 'ord-up') {
+    if (i <= lock || i >= list.length) return;
+    swap(i - 1, i);
+  } else if (act === 'ord-down') {
+    if (i < lock || i >= list.length - 1) return;
+    swap(i, i + 1);
+  } else if (act === 'ord-shuffle') {
+    list.splice(lock, list.length - lock, ...shuffle(list.slice(lock)));
+  } else if (act === 'ord-default') {
+    if (!inPlan()) return;
+    G.drawPlan = null;
+    return sync();
+  } else return;
+  setOrder(list);
+}
+
+/** 차례 하나의 그릴 사람을 바꾼다. */
+function orderSet(i, id) {
+  if (!orderEditable() || i < orderLock()) return;
+  const list = orderList().slice();
+  const p = P(id);
+  if (i >= list.length || !p || !ready(p)) return;
+  list[i] = p.id;
+  setOrder(list);
+}
+
+function openOrder() {
+  if (!orderEditable()) return;
+  $('#order').hidden = false;
+  $('#orList').dataset.html = '';
+  renderOrder();
+  const el = $('#orList .or-who') || $('#order [data-act="ord-close"]');
+  if (el) el.focus();
+}
+const closeOrder = () => { $('#order').hidden = true; };
+
+function renderOrder() {
+  const box = $('#order');
+  if (box.hidden) return;
+  if (!orderEditable()) { box.hidden = true; return; }
+  const list = orderList();
+  const lock = orderLock();
+  const plan = inPlan();
+  const cand = G.players.filter(ready);
+  const label = (p) => esc(p.name) + (p.connected ? '' : ' · 끊김');
+  const rows = list.map((id, i) => {
+    const p = P(id);
+    const name = p ? esc(p.name) : '나간 사람';
+    if (i < lock) {
+      const now = i === lock - 1;
+      return `<div class="or-row ${now ? 'now' : 'done'}" data-i="${i}"><span class="or-no">${i + 1}</span><b class="or-name">${name}</b><em>${now ? (G.phase === 'reveal' ? '방금 그림' : '지금 차례') : '✓ 그림 끝'}</em></div>`;
+    }
+    const opts = (cand.some((c) => c.id === id) || !p ? cand : [...cand, p]).map((c) => `<option value="${c.id}" ${c.id === id ? 'selected' : ''}>${label(c)}</option>`).join('');
+    return `<div class="or-row ${p && p.connected ? '' : 'off'}" data-i="${i}"><span class="or-no">${i + 1}</span>
+      <select class="or-who" data-ord="${i}" aria-label="${i + 1}번째로 그릴 사람">${opts}</select>
+      <button class="or-btn" data-act="ord-up" data-i="${i}" ${i <= lock ? 'disabled' : ''} aria-label="위로" title="위로">▲</button>
+      <button class="or-btn" data-act="ord-down" data-i="${i}" ${i >= list.length - 1 ? 'disabled' : ''} aria-label="아래로" title="아래로">▼</button>
+      <button class="or-btn del" data-act="ord-del" data-i="${i}" aria-label="이 차례 빼기" title="이 차례 빼기">✕</button></div>`;
+  }).join('') || '<p class="ed-empty">차례가 없어요. <b>＋ 차례 추가</b>를 눌러 주세요.</p>';
+  const el = $('#orList');
+  const cols = list.length > 7 ? 2 : 1;
+  el.style.setProperty('--rows', Math.ceil(list.length / cols) || 1);
+  el.classList.toggle('two', cols === 2);
+  if (el.dataset.html !== rows) { el.dataset.html = rows; el.innerHTML = rows; }
+  const left = list.length - lock;
+  $('#orCount').textContent = plan ? `모두 ${list.length}번` : `모두 ${list.length}번 · 남은 차례 ${left}번`;
+  $('#orHelp').innerHTML = plan
+    ? `차례마다 <b>그릴 사람</b>을 고르세요. 같은 사람을 여러 번 넣을 수 있어요. 정한 차례가 모두 끝나면 캐치마인드가 끝나요.${G.drawPlan ? '' : ' <span class="or-def">지금은 입장 순서대로예요.</span>'}${list.length ? '' : ' <b>차례를 비워 두면 입장 순서대로 진행해요.</b>'}`
+    : `<b>남은 차례</b>를 바꿀 수 있어요. 이미 그린 차례는 바뀌지 않아요.${left ? '' : ' 남은 차례가 없으면 이번 그림을 끝으로 캐치마인드가 끝나요.'}`;
+  const t = !plan && G.draw.turn;
+  const again = $('#orAgain');
+  again.hidden = !t;
+  if (t) {
+    again.disabled = list[lock] === t.drawer;
+    again.textContent = `${again.disabled ? '✓' : '🔁'} ${(P(t.drawer) || { name: '' }).name} 한 번 더`;
+  }
+  $('#orDefault').hidden = !plan;
+  $('#orAdd').disabled = list.length >= ORDER_MAX || !cand.length;
+  $('#orShuffle').disabled = left < 2;
+}
 
 // ───────────────────────── 문항 편집(밸런스 질문 · 캐치마인드 제시어) ─────────────────────────
 let edKind = 'balance';
@@ -2082,7 +2250,10 @@ document.addEventListener('input', (e) => {
   rowsToText();
   editorCheck();
 });
-document.addEventListener('change', (e) => { if (e.target.closest('#edRows') && e.target.dataset.f === 'topic') renderTopics(); });
+document.addEventListener('change', (e) => {
+  if (e.target.closest('#edRows') && e.target.dataset.f === 'topic') renderTopics();
+  if (e.target.closest('#orList') && e.target.dataset.ord != null) orderSet(Number(e.target.dataset.ord), Number(e.target.value));
+});
 document.addEventListener('submit', (e) => {
   if (e.target.id !== 'edAddForm') return;
   e.preventDefault();
@@ -2112,6 +2283,11 @@ document.addEventListener('keydown', (e) => {
   if (!$('#confirm').hidden) {
     // 확인 창이 떠 있는 동안: Esc = 취소. 나머지 키는 초점이 있는 버튼(기본은 취소)만 누른다.
     if (e.code === 'Escape') closeConfirm();
+    return;
+  }
+  if (!$('#order').hidden) {
+    // 그리는 순서 창이 떠 있는 동안: Esc = 닫기. 스페이스바로 게임이 넘어가지 않게 한다.
+    if (e.code === 'Escape') closeOrder();
     return;
   }
   if (e.code === 'Escape' && !$('#editor').hidden) return closeEditor();
@@ -2159,6 +2335,13 @@ function init() {
     G.tasteOrder = G.tasteOrder || [];
     G.tasteShown = G.tasteShown || [];
     G.epoch = G.epoch || newEpoch();
+    if (G.draw && G.draw.lap != null) {
+      // 예전 저장본: 한 바퀴 순서 + 바퀴 수 → 차례 목록으로 바꾼다
+      const one = G.draw.order;
+      G.draw.order = Array.from({ length: Math.max(1, G.settings.laps) }, () => one).flat();
+      G.draw.pos = G.draw.lap * one.length + G.draw.pos;
+      delete G.draw.lap;
+    }
     if (G.draw && G.draw.turn) { G.draw.turn.answers = G.draw.turn.answers || {}; G.draw.turn.guessed = G.draw.turn.guessed || {}; }
     if (G.phase === 'tastes' && !G.show) G.phase = G.played ? 'menu' : 'lobby';
     if (G.phase === 'lobby' && !G.played) G.players = G.players.filter((p) => !untouched(p));

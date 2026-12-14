@@ -714,6 +714,7 @@ try {
   await host.click('[data-act="game"][data-v="draw"]');
   await waitPhase('intro', 'draw');
   check('안내 화면 "GAME 2 · 크리스마스 캐치마인드"', (await host.locator('.intro-no').textContent()) === 'GAME 2' && (await host.locator('.intro h1').textContent()) === '크리스마스 캐치마인드');
+  check('안내 화면에 그리는 순서: 기본은 입장 순서대로 한 번씩 + "순서 정하기" 버튼', (await host.locator('.intro-order .io-list').textContent()).replace(/\s/g, '') === NAMES.join('→') && (await host.locator('.intro-order .io-label').textContent()).includes('4번') && (await host.locator('.intro-order [data-act="ord-open"]').isVisible()) && (await G()).drawPlan === null);
   await shot(host, '03-tv-draw-intro');
   await next();
   const inkOnTv = () => host.evaluate(() => {
@@ -769,6 +770,8 @@ try {
     let g = await G();
     const drawer = phoneById(g.draw.turn.drawer);
     const guessers = phones.filter((ph) => ph !== drawer);
+    if (turn === 0) check('순서를 안 건드리면 입장 순서대로 한 번씩(그림 1/4, 첫 차례는 먼저 입장한 사람)', JSON.stringify(g.draw.order) === JSON.stringify(NAMES.map((n) => ids[n])) && drawer.name === NAMES[0] && (await host.locator('#dvTurn').textContent()) === '그림 1/4');
+    else check(`그림 ${turn + 1}: ${turn + 1}번째로 입장한 사람 차례`, drawer.name === NAMES[turn] && (await host.locator('#dvTurn').textContent()) === `그림 ${turn + 1}/4`);
     await drawer.page.waitForSelector('[data-act="pick"]');
     const choices = await drawer.page.locator('[data-act="pick"] b').allTextContents();
     seenChoices.push(...choices);
@@ -985,25 +988,148 @@ try {
   check('TV 새로고침 → 같은 방·게임 고르기 그대로, 참가자 자동 재접속', (await G()).code === code && (await G()).players.every((p) => p.connected && p.tastes.length === 3 && Object.keys(p.bal).length >= 12));
 
   // 같은 게임 한 판 더
-  step('3-2. 캐치마인드 한 판 더(같은 게임 다시 고르기)');
+  step('3-2. 캐치마인드 한 판 더: 그리는 순서 정하기');
   await host.click('[data-act="game"][data-v="draw"]');
   await waitPhase('intro', 'draw');
   check('같은 게임을 다시 고를 수 있음(GAME 3)', (await host.locator('.intro-no').textContent()) === 'GAME 3');
-  await next();
-  await waitPhase('pick', 'draw');
   {
-    const g = await G();
+    const idsOf = (names) => JSON.stringify(names.map((n) => ids[n]));
+    const strip = async () => (await host.locator('.intro-order .io-list').textContent()).replace(/\s/g, '');
+    const stripN = () => host.locator('.intro-order .io-label').textContent();
+    const orRows = () => host.evaluate(() => [...document.querySelectorAll('#orList .or-row')].map((r) => { const sel = r.querySelector('select'); return { who: sel ? sel.selectedOptions[0].textContent : r.querySelector('.or-name').textContent, locked: !sel, cls: r.className.replace('or-row', '').trim(), note: r.querySelector('em') ? r.querySelector('em').textContent : '' }; }));
+    const who = async () => (await orRows()).map((r) => r.who).join(',');
+    const plan = async () => JSON.stringify((await G()).drawPlan);
+    const orderOpen = () => host.locator('#order').isVisible();
+    const tvNext = () => host.evaluate(() => ({ next: document.querySelector('.dv-next').textContent, again: document.querySelector('#dvAgainBtn').textContent.trim(), againOff: document.querySelector('#dvAgainBtn').disabled, turn: document.querySelector('#dvTurn').textContent, label: document.querySelector('#nextLabel').textContent }));
+
+    // 기본 순서
+    await host.evaluate(() => { window.__hankyeon.G.settings.laps = 2; window.__hankyeon.sync(); });
+    check('기본 순서: "그림 바퀴"가 2바퀴면 입장 순서대로 두 번씩(8번)', (await stripN()).includes('8번') && (await strip()).startsWith('민지→철수→영희→한켠지기→민지'), await strip());
+    await host.evaluate(() => { window.__hankyeon.G.settings.laps = 1; window.__hankyeon.sync(); });
+    check('1바퀴면 입장 순서대로 한 번씩(4번)', (await strip()) === '민지→철수→영희→한켠지기' && (await stripN()).includes('4번') && (await plan()) === 'null');
+
+    // 시작 전에 순서 정하기
+    await host.click('.intro-order [data-act="ord-open"]');
+    await host.waitForSelector('#order:not([hidden])');
+    check('"그리는 순서" 창: 차례마다 참가자를 고르는 목록', (await who()) === '민지,철수,영희,한켠지기' && (await orRows()).every((r) => !r.locked) && (await host.locator('#orList .or-row:nth-child(1) select option').allTextContents()).join(',') === '민지,철수,영희,한켠지기' && (await host.locator('#orCount').textContent()) === '모두 4번' && !(await host.locator('#orAgain').isVisible()));
+    check('맨 위 차례는 ▲, 맨 아래 차례는 ▼를 누를 수 없음', (await host.locator('#orList .or-row:nth-child(1) [data-act="ord-up"]').isDisabled()) && (await host.locator('#orList .or-row:nth-child(4) [data-act="ord-down"]').isDisabled()) && !(await host.locator('#orList .or-row:nth-child(2) [data-act="ord-up"]').isDisabled()));
+    await host.evaluate(() => document.activeElement && document.activeElement.blur());
+    await sleep(450);
+    await host.keyboard.press('Space');
+    await sleep(400);
+    check('순서 창이 떠 있는 동안 스페이스바로 게임이 시작되지 않음', (await G()).phase === 'intro' && (await orderOpen()));
+    await host.click('[data-act="ord-shuffle"]');
+    check('🔀 섞기: 사람은 그대로, 순서만 바뀜(직접 정한 순서가 됨)', (await who()).split(',').sort().join(',') === [...NAMES].sort().join(',') && (await plan()) !== 'null');
+    await host.click('[data-act="ord-default"]');
+    check('↺ 입장 순서대로: 기본 순서로 돌아감', (await who()) === '민지,철수,영희,한켠지기' && (await plan()) === 'null');
+    await host.click('[data-act="ord-add"]');
+    check('＋ 차례 추가: 5번째 차례가 생김', (await who()) === '민지,철수,영희,한켠지기,민지' && (await plan()) === idsOf(['민지', '철수', '영희', '한켠지기', '민지']) && (await host.locator('#orCount').textContent()) === '모두 5번');
+    await host.selectOption('#orList .or-row:nth-child(5) select', { label: '영희' });
+    check('차례마다 그릴 사람 고르기: 같은 사람을 두 번 넣을 수 있음', (await who()) === '민지,철수,영희,한켠지기,영희' && (await plan()) === idsOf(['민지', '철수', '영희', '한켠지기', '영희']));
+    await shot(host, '03-tv-draw-order');
+    await host.click('#orList .or-row:nth-child(5) [data-act="ord-up"]');
+    check('▲ 위로 옮기기', (await who()) === '민지,철수,영희,영희,한켠지기');
+    await host.click('#orList .or-row:nth-child(1) [data-act="ord-down"]');
+    check('▼ 아래로 옮기기', (await who()) === '철수,민지,영희,영희,한켠지기');
+    await host.click('#orList .or-row:nth-child(5) [data-act="ord-del"]');
+    await host.click('#orList .or-row:nth-child(1) [data-act="ord-del"]');
+    check('✕ 차례 빼기', (await who()) === '민지,영희,영희' && (await host.locator('#orCount').textContent()) === '모두 3번');
+    await host.click('#orList .or-row:nth-child(2) [data-act="ord-up"]');
+    check('정한 순서: 영희 → 민지 → 영희', (await who()) === '영희,민지,영희' && (await plan()) === idsOf(['영희', '민지', '영희']));
+    await host.evaluate(() => document.activeElement && document.activeElement.blur());
+    await host.keyboard.press('Escape');
+    await sleep(200);
+    check('Esc로 창 닫기', !(await orderOpen()) && (await G()).phase === 'intro');
+    await host.click('.intro-order [data-act="ord-open"]');
+    await host.waitForSelector('#order:not([hidden])');
+    check('다시 열어도 정한 순서 그대로', (await who()) === '영희,민지,영희');
+    await host.click('[data-act="ord-close"]');
+    await sleep(200);
+    check('"완료" → 안내 화면에 정한 순서(3번)', !(await orderOpen()) && (await strip()) === '영희→민지→영희' && (await stripN()).includes('3번'));
+    await shot(host, '03-tv-draw-intro-order');
+
+    // 시작: 정한 순서대로
+    await next();
+    await waitPhase('pick', 'draw');
+    let g = await G();
     check('한 판 더: 점수는 0부터 다시', g.players.every((p) => p.score === 0) && g.counts.draw === 2);
-    const drawer = phoneById(g.draw.turn.drawer);
-    await drawer.page.waitForSelector('[data-act="pick"]');
-    const choices = await drawer.page.locator('[data-act="pick"] b').allTextContents();
+    check('정한 순서대로 시작: 그림 1/3, 첫 차례 영희', JSON.stringify(g.draw.order) === idsOf(['영희', '민지', '영희']) && g.draw.turn.drawer === ids['영희'] && (await host.locator('#dvTurn').textContent()) === '그림 1/3' && g.drawPlan === null);
+    const first = phoneById(g.draw.turn.drawer);
+    await first.page.waitForSelector('[data-act="pick"]');
+    const choices = await first.page.locator('[data-act="pick"] b').allTextContents();
     check('한 판 더: 제시어는 여전히 크리스마스 목록, 이미 나온 정답은 안 나옴', choices.every((w) => words.xmas.includes(w)) && !choices.some((w) => usedWords.includes(w)), choices.join(', '));
     seenChoices.push(...choices);
     check(`지금까지 나온 제시어 ${seenChoices.length}개 모두 크리스마스 묶음`, seenChoices.every((w) => words.xmas.includes(w) && !words.general.includes(w)));
+
+    /** 지금 차례(그릴 사람 name)를 정답 공개까지 빠르게 넘긴다. 휴대폰이 그리기/답 적기 화면으로 나뉘는지도 본다. */
+    const quick = async (name) => {
+      const ph = phones.find((x) => x.name === name);
+      const others = phones.filter((x) => x !== ph);
+      await ph.page.waitForSelector('[data-act="pick"]');
+      const onlyDrawerPicks = (await Promise.all(others.map((o) => o.page.locator('[data-act="pick"]').count()))).every((n) => n === 0);
+      await ph.page.locator('[data-act="pick"]').first().click();
+      await waitPhase('drawing', 'draw');
+      await ph.page.waitForSelector('#pad');
+      for (const o of others) await o.page.waitForSelector('#guessInput');
+      const split = onlyDrawerPicks && (await ph.page.locator('#guessInput').count()) === 0 && (await Promise.all(others.map((o) => o.page.locator('#pad').count()))).every((n) => n === 0);
+      await next();
+      await waitPhase('closed', 'draw');
+      await next();
+      await waitPhase('answers', 'draw');
+      await next();
+      await waitPhase('reveal', 'draw');
+      await host.waitForSelector('#dvAgainBtn');
+      return split;
+    };
+
+    // 그림 1(영희) → 정답 공개 화면에서 "한 번 더"와 순서 바꾸기
+    check('그림 1: 영희 휴대폰만 그리기 화면, 나머지는 답 적는 화면', await quick('영희'));
+    let tv = await tvNext();
+    check('그림 사이 화면: "다음 차례 · 민지" + "🔁 영희 한 번 더" · "순서 바꾸기" 버튼', tv.next === '다음 차례 · 민지' && tv.again === '🔁 영희 한 번 더' && !tv.againOff && tv.label === '다음 그림 ▶' && (await host.locator('#dvOrderBtn').isVisible()), JSON.stringify(tv));
+    await host.click('#dvAgainBtn');
+    await waitHost(() => window.__hankyeon.G.draw.order.length === 4);
+    tv = await tvNext();
+    g = await G();
+    check('"한 번 더": 같은 사람이 바로 다음 차례에 다시(그림 1/4, 다음 차례 · 영희)', JSON.stringify(g.draw.order) === idsOf(['영희', '영희', '민지', '영희']) && tv.next === '다음 차례 · 영희' && tv.turn === '그림 1/4' && tv.againOff && tv.again === '✓ 영희 한 번 더', JSON.stringify(tv));
+    await shot(host, '03-tv-draw-reveal-next');
+    await host.click('#dvOrderBtn');
+    await host.waitForSelector('#order:not([hidden])');
+    {
+      const rows = await orRows();
+      check('게임 중 순서 창: 이미 그린 차례는 잠기고 남은 차례만 고칠 수 있음', rows.length === 4 && rows[0].locked && rows[0].who === '영희' && rows[0].note === '방금 그림' && rows.slice(1).every((r) => !r.locked) && rows.slice(1).map((r) => r.who).join(',') === '영희,민지,영희' && (await host.locator('#orCount').textContent()) === '모두 4번 · 남은 차례 3번' && !(await host.locator('#orDefault').isVisible()) && (await host.locator('#orAgain').isDisabled()) && (await host.locator('#orList .or-row:nth-child(2) [data-act="ord-up"]').isDisabled()), JSON.stringify(rows));
+    }
+    await shot(host, '03-tv-draw-order-game');
+    await host.click('#orList .or-row:nth-child(4) [data-act="ord-del"]');
+    await host.selectOption('#orList .or-row:nth-child(3) select', { label: '철수' });
+    g = await G();
+    check('게임 중에 남은 차례 빼기 · 다음에 그릴 사람 바꾸기', JSON.stringify(g.draw.order) === idsOf(['영희', '영희', '철수']) && (await who()) === '영희,영희,철수' && g.phase === 'reveal');
+    await host.click('[data-act="ord-close"]');
+    await sleep(200);
+    tv = await tvNext();
+    check('창을 닫으면 TV 차례 표시가 정한 순서 길이에 맞음(그림 1/3)', !(await orderOpen()) && tv.turn === '그림 1/3' && tv.next === '다음 차례 · 영희');
+
+    // 그림 2: 같은 사람(영희)이 한 번 더
+    await next();
+    await waitHost(() => { const x = window.__hankyeon.G; return x.phase === 'pick' && x.draw.pos === 1; });
+    g = await G();
+    check('그림 2/3: 같은 사람(영희)이 한 번 더 그림', g.draw.turn.drawer === ids['영희'] && (await host.locator('#dvTurn').textContent()) === '그림 2/3');
+    check('그림 2: 영희 휴대폰만 그리기 화면, 나머지는 답 적는 화면', await quick('영희'));
+    tv = await tvNext();
+    check('그림 2 뒤: "다음 차례 · 철수", "한 번 더"는 다시 누를 수 있음', tv.next === '다음 차례 · 철수' && !tv.againOff && tv.label === '다음 그림 ▶');
+
+    // 그림 3: 바꿔 넣은 사람(철수) → 마지막
+    await next();
+    await waitHost(() => { const x = window.__hankyeon.G; return x.phase === 'pick' && x.draw.pos === 2; });
+    g = await G();
+    check('그림 3/3: 바꿔 넣은 철수 차례', g.draw.turn.drawer === ids['철수'] && (await host.locator('#dvTurn').textContent()) === '그림 3/3');
+    check('그림 3: 철수 휴대폰만 그리기 화면, 나머지는 답 적는 화면', await quick('철수'));
+    tv = await tvNext();
+    check('마지막 차례 뒤: "마지막 그림이에요", 버튼은 "다음 ▶"', tv.next === '마지막 그림이에요' && tv.label === '다음 ▶');
+    await next();
+    await waitPhase('menu');
+    g = await G();
+    check('정한 순서(3번)가 모두 끝나면 캐치마인드 종료 → 게임 고르기', g.phase === 'menu' && JSON.stringify(g.draw.results.map((r) => r.pid)) === idsOf(['영희', '영희', '철수']) && (await host.locator('.game-card').count()) === 2);
   }
-  await host.click('[data-act="skip"]');
-  await waitPhase('menu');
-  check('진행 중에도 "게임 고르기로" 돌아갈 수 있음', true);
 
   // ───────── 4. 늦게 온 사람 + 밸런스 이어서 ─────────
   step('4. 늦게 온 참가자, 밸런스 게임 이어서');
