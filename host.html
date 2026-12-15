@@ -15,6 +15,8 @@
     <div class="brand"><span class="brand-mark">한켠</span> <span id="brandTitle">메리 크리스마스</span></div>
     <div id="sky" aria-hidden="true"></div>
     <div id="timer" hidden><span id="timerNum">15</span></div>
+    <!-- 설문 QR: 어느 단계에서도 맨 오른쪽 위에 보인다(TV 화면에만 있음) -->
+    <button id="surveyBtn" class="survey-btn" data-act="survey-open" aria-haspopup="dialog">📝 설문</button>
   </header>
   <div id="timerbar"><i></i></div>
 
@@ -170,6 +172,17 @@
         <button class="btn btn-ghost" data-act="ed-close">닫기</button>
         <button class="btn btn-primary" data-act="ed-save">저장</button>
       </div>
+    </div>
+  </div>
+
+  <!-- 설문 QR 창: 위쪽 띠의 "📝 설문" 버튼으로 연다. 닫기 = ✕ · 바깥 누르기 · Esc. 열려 있어도 게임(타이머·연결)은 그대로 돈다 -->
+  <div id="survey" hidden>
+    <div class="sv-box" role="dialog" aria-modal="true" aria-labelledby="svTitle" aria-describedby="svSub">
+      <button id="svClose" class="sv-close" data-act="survey-close" aria-label="닫기" title="닫기 (Esc)">✕</button>
+      <h2 id="svTitle">1분 설문 📝</h2>
+      <p id="svSub" class="sv-sub">오늘 어떻게 오셨는지 알려 주세요</p>
+      <img id="svQr" class="sv-qr" src="img/survey-qr.png" width="1230" height="1230" alt="설문 QR 코드">
+      <p class="sv-link">https://naver.me/xAfS9KxP</p>
     </div>
   </div>
 

@@ -390,6 +390,13 @@ function openConfirm() {
 }
 const closeConfirm = () => { $('#confirm').hidden = true; };
 
+// 설문 QR 창: 화면만 덮는다. 게임 상태(G)·타이머·연결은 건드리지 않는다.
+function openSurvey() {
+  $('#survey').hidden = false;
+  $('#svClose').focus(); // 스페이스바·엔터를 눌러도 닫히기만 하게
+}
+const closeSurvey = () => { $('#survey').hidden = true; };
+
 function onJoin(conn, m) {
   const name = cleanText(m.name, 8);
   const key = String(m.key || '').slice(0, 64);
@@ -2011,6 +2018,10 @@ document.addEventListener('click', (e) => {
     G.settings.sound = !G.settings.sound;
     save();
     render();
+  } else if (act === 'survey-open') {
+    openSurvey();
+  } else if (act === 'survey-close') {
+    closeSurvey();
   } else if (act === 'fullscreen') {
     if (document.fullscreenElement) document.exitFullscreen();
     else document.documentElement.requestFullscreen().catch(() => {});
@@ -2476,6 +2487,9 @@ document.addEventListener('paste', (e) => {
   addWords(text, $('#edNewTopic').value);
 });
 
+// 설문 QR 창: 창 바깥(어두운 바탕)을 누르면 닫힌다
+$('#survey').addEventListener('click', (e) => { if (e.target === e.currentTarget) closeSurvey(); });
+
 // 회사 얘기 카운터: 오른쪽 클릭으로 -1
 document.addEventListener('contextmenu', (e) => {
   const b = e.target.closest('[data-act="work"]');
@@ -2486,6 +2500,11 @@ document.addEventListener('contextmenu', (e) => {
 });
 
 document.addEventListener('keydown', (e) => {
+  if (!$('#survey').hidden) {
+    // 설문 QR 창이 떠 있는 동안: Esc = 닫기. 스페이스바로 게임이 넘어가지 않게 한다(타이머는 계속 간다).
+    if (e.code === 'Escape') closeSurvey();
+    return;
+  }
   if (!$('#confirm').hidden) {
     // 확인 창이 떠 있는 동안: Esc = 취소. 나머지 키는 초점이 있는 버튼(기본은 취소)만 누른다.
     if (e.code === 'Escape') closeConfirm();

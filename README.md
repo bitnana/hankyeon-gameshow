@@ -122,6 +122,7 @@ TV 로비에는 사람마다 `취향 쓰는 중 ✍️` → `고르는 중 5/12`
 | 참가자 내보내기 | 로비에서 그 사람 이름 칸 누르기 |
 | 참가자만 모두 지우고 다시 받기 | 로비 또는 게임 고르기의 **🔄 참가자 전체 리셋** (방 코드·QR 그대로) |
 | 방 번호까지 새로 | 로비의 **새 방 만들기** |
+| 설문 QR 띄우기 | TV 맨 오른쪽 위 **📝 설문** (어느 화면에서나) → 닫기는 **✕** · 창 바깥 누르기 · **Esc**. 열어 둬도 타이머·연결은 그대로 |
 
 ## 관리자 비밀번호
 
@@ -292,10 +293,11 @@ python3 -m http.server 8000
 ```sh
 cd tests
 npm install
-npm test              # 아래 세 가지를 차례로 실행
+npm test              # 아래 네 가지를 차례로 실행
 node xmas.mjs         # 크리스마스 파티 모드: 첫 화면 → 관리자 모드 비밀번호, 문항 편집(밸런스·제시어), 입장(이름 → 취향 3개 → 밸런스), 산타 썰매, 취향 보기(이름 가리기 → 공개), 밸런스 결과(한 문항씩·표 수), 게임 시작 버튼, 게임 고르기, 밸런스, 캐치마인드(그리는 순서 정하기·한 번 더·남은 차례 바꾸기, 주제 표시, 15초 초성·문제별 초성 끔, 답 숨김 → 답 공개 → 정답 공개), 올해 있었던 일(개수 설정·질문 문구 편집·적기/고치기·전체 공개·이름 공개/되돌리기), 끝내기, 참가자 전체 리셋 → docs/xmas/
 node e2e.mjs          # 전체 게임쇼 모드: 밸런스·TMI·진실거짓·캐치마인드, 재접속 → docs/full/
 node layout8.mjs      # 8명·긴 글자일 때 TV 화면(취향 보기 포함)이 넘치지 않는지 점검 → tests/out/ (8명 로비·취향 보기·밸런스 결과·캐치마인드 답 공개·올해 있었던 일 24개 목록 화면은 docs/xmas/08-*.png 로도 저장)
+node survey.mjs       # 설문 QR: TV 맨 오른쪽 위 "📝 설문" 버튼 → QR 창(제목·부제·QR·링크, QR 읽기), 닫기(✕·바깥·Esc), 열어 둔 채 참가자 입장, 휴대폰 화면에는 없음 → docs/xmas/09-*.png
 ```
 
 ## 파일 구조
@@ -312,6 +314,7 @@ js/host.js      게임 진행 전체(방장)
 js/play.js      휴대폰 화면
 js/board.js     그림판(TV·휴대폰 공용)
 js/common.js    공용 도구(눈, 산타 썰매 SVG 포함)
+img/            설문 QR 그림(survey-qr.png → https://naver.me/xAfS9KxP). 설문 주소가 바뀌면 이 그림과 host.html 의 링크 글자를 함께 바꿈
 css/            스타일. 크리스마스 꾸밈(빨강·초록·크림, 전구 줄, 눈, 산타 썰매)은 body.xmas 아래에 모여 있음
 docs/xmas/      크리스마스 파티 모드 TV·휴대폰 스크린샷
 docs/full/      전체 게임쇼 모드 스크린샷
@@ -348,3 +351,4 @@ tests/          Playwright 자동 테스트
 | ![전체 공개: 이름 가린 목록](docs/xmas/07-tv-year-board.png) | ![공개 단계: TV를 봐 주세요 + 내가 적은 일](docs/xmas/07-phone-year-board.png) |
 | ![하나씩 이름 공개](docs/xmas/07-tv-year-board-open.png) | ![내 항목 공개됨](docs/xmas/07-phone-year-board-open.png) |
 | ![24개(8명 × 3개) 이름 가린 목록](docs/xmas/08-tv-year-board-24.png) | ![24개 중 일부 이름 공개](docs/xmas/08-tv-year-board-24-open.png) |
+| ![맨 오른쪽 위 설문 버튼](docs/xmas/09-tv-survey-button.png) | ![설문 QR 창](docs/xmas/09-tv-survey-qr.png) |

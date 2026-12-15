@@ -103,11 +103,24 @@ try {
   // 방장 버튼은 연타 방지(0.35초)가 있어서, 사람처럼 잠깐 쉬었다 누른다.
   const next = async () => { await sleep(450); await host.click('[data-act="next"]'); };
   const hasClass = (page, c) => page.evaluate((x) => document.body.classList.contains(x), c);
+  // 설문 QR 버튼: 위쪽 띠 맨 오른쪽 끝에 보이고, 타이머와 겹치지 않고, 눌리는지
+  const surveyBtnOk = async (label) => {
+    const v = await host.evaluate(() => {
+      const b = document.querySelector('#surveyBtn');
+      const r = b.getBoundingClientRect();
+      const bar = document.querySelector('#topbar').getBoundingClientRect();
+      const t = document.querySelector('#timer');
+      const tr = t.hidden ? null : t.getBoundingClientRect();
+      return { shown: r.width > 0 && getComputedStyle(b).visibility === 'visible', inBar: r.top >= bar.top && r.bottom <= bar.bottom, gap: Math.round(innerWidth - r.right), clear: !tr || tr.right <= r.left, hit: document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) === b, timer: !!tr, phase: document.body.dataset.phase };
+    });
+    check(`설문 버튼: ${label} 화면에서도 맨 오른쪽 위에 보이고 눌림`, v.shown && v.inBar && v.gap >= 0 && v.gap <= 48 && v.clear && v.hit, JSON.stringify(v));
+    return v;
+  };
   let code = (await G()).code;
 
   check('기본 모드가 크리스마스 파티', (await G()).settings.mode === 'xmas' && (await hasClass(host, 'xmas')));
   check('제목 "메리 크리스마스"(로비·위쪽 띠·창 제목)', (await host.locator('#lobbyTitle').textContent()) === '메리 크리스마스' && (await host.locator('#brandTitle').textContent()) === '메리 크리스마스' && (await host.title()) === '한켠 메리 크리스마스 · TV 화면' && !(await host.locator('body').innerText()).includes('솔로들의'));
-  check('위쪽 띠에는 제목만(게임 이름 알약 없음)', (await host.locator('#stepper').count()) === 0 && (await host.locator('#topbar').innerText()).replace(/\s+/g, ' ').trim() === '한켠 메리 크리스마스', await host.locator('#topbar').innerText());
+  check('위쪽 띠에는 제목과 설문 버튼만(게임 이름 알약 없음)', (await host.locator('#stepper').count()) === 0 && (await host.locator('#topbar').innerText()).replace(/\s+/g, ' ').trim() === '한켠 메리 크리스마스 📝 설문', await host.locator('#topbar').innerText());
   {
     const s0 = await sledAt(host, 0);
     const s1 = await sledAt(host, 0.1);
@@ -487,6 +500,7 @@ try {
     check('휴대폰: 내 카드만 "나"로 표시', pc.filter((c) => c.me).length === 1 && pc[mine].me && pc[mine].who.startsWith('나') && pc[mine].list.join('|') === TASTES[1].join('|') && pc.filter((c, i) => i !== mine).every((c) => c.who === '누구일까?'));
     check('휴대폰으로 가는 데이터에도 가린 이름은 들어 있지 않음', await me.evaluate(() => window.__play.S.q.cards.every((c) => c.name === null)));
     await shot(host, '01-tv-tastes-hidden');
+    await surveyBtnOk('취향 보기');
     await shot(me, '01-phone-tastes-hidden');
     await host.keyboard.press('Space');
     await sleep(400);
@@ -639,6 +653,7 @@ try {
     check('게임 고르기에서는 스페이스바로 넘어가지 않음', (await G()).phase === 'menu');
     check('게임 고르기 화면에서는 썰매가 지나감(TV), 휴대폰은 첫 화면에서만', (await sledShown(host)) && !(await sledShown(phones[0].page)));
     await shot(host, '01-tv-menu');
+    await surveyBtnOk('게임 고르기');
     await shot(phones[0].page, '01-phone-menu');
     await host.click('.menu [data-act="tastes"]');
     await waitPhase('tastes');
@@ -793,6 +808,28 @@ try {
       check(`그림 ${turn + 1}: 그리는 시간 60초(기본값)`, left.total === 60000 && left.rem <= 60000 && left.rem > 50000 && g.settings.drawSec === 60, `남은 시간 ${(left.rem / 1000).toFixed(1)}초`);
     }
     check(`그림 ${turn + 1}: TV에는 제시어 대신 글자 수만`, word === choices[1] && !(await host.locator('#drawView').textContent()).includes(word));
+    if (turn === 0) {
+      // 설문 QR 창: 타이머가 도는 중에 열어도 게임은 그대로 간다
+      const sb = await surveyBtnOk('캐치마인드 그리는 중(타이머 켜짐)');
+      const snap = () => host.evaluate(() => { const x = window.__hankyeon.G; return { phase: x.phase, deadline: x.deadline, total: x.totalMs, word: x.draw.turn.word, on: x.players.filter((p) => p.connected).length, sec: Number(document.querySelector('#timerNum').textContent), open: !document.querySelector('#survey').hidden }; });
+      const s0 = await snap();
+      await host.click('#surveyBtn');
+      await sleep(1300);
+      const s1 = await snap();
+      check('설문 창: 그리는 중에 열어도 타이머·연결·단계 그대로(시간은 계속 흐름)', sb.timer && !s0.open && s1.open && s1.phase === 'drawing' && s1.deadline === s0.deadline && s1.total === s0.total && s1.word === s0.word && s1.on === s0.on && s1.on === 4 && s1.sec < s0.sec, `${s0.sec}초 → ${s1.sec}초, 연결 ${s1.on}명`);
+      await host.keyboard.press('ArrowRight');
+      await sleep(300);
+      const s2 = await snap();
+      check('설문 창이 떠 있는 동안 → 키로 게임이 넘어가지 않음', s2.open && s2.phase === 'drawing' && s2.deadline === s0.deadline, s2.phase);
+      await host.keyboard.press('Space'); // 초점이 ✕(닫기)에 있어서 창만 닫힌다
+      await sleep(300);
+      const s3 = await snap();
+      check('설문 창: 스페이스바는 창만 닫고 게임은 넘기지 않음', !s3.open && s3.phase === 'drawing' && s3.deadline === s0.deadline, s3.phase);
+      await host.click('#surveyBtn');
+      await host.keyboard.press('Escape');
+      const s4 = await snap();
+      check('설문 창: Esc 로 닫고 나서도 그리는 중 그대로', !s4.open && s4.phase === 'drawing' && s4.deadline === s0.deadline && s4.on === 4);
+    }
 
     // 그리기: 트리 모양
     const box = await drawer.page.locator('#pad').boundingBox();
@@ -1364,6 +1401,7 @@ try {
     await yp[0].page.waitForFunction(() => document.querySelector('[data-bind="yearSent"]').textContent.includes('2개 보냈어요') && document.querySelector('#yearGo').textContent === '고쳐서 다시 보내기', null, { timeout: 5000 }).catch(() => {});
     check('휴대폰: "2개 보냈어요(고쳐서 다시 보낼 수 있어요)" + 버튼 "고쳐서 다시 보내기"', (await yp[0].page.locator('[data-bind="yearSent"]').textContent()).includes('고쳐서 다시 보낼 수 있어요') && (await yp[0].page.locator('#yearGo').textContent()) === '고쳐서 다시 보내기');
     await shot(host, '07-tv-year-write');
+    await surveyBtnOk('올해 있었던 일(적는 중)');
     await shot(yp[0].page, '07-phone-year-sent');
     // 보낸 뒤 고치기 + 새로고침해도 쓰던 글자 유지
     await yp[0].page.fill('[data-year="1"]', '이사를 두 번이나 했다');
@@ -1396,6 +1434,7 @@ try {
     await sleep(500);
     check('공개 목록에서는 스페이스바로 넘어가지 않음(실수 방지)', (await G()).phase === 'board');
     await shot(host, '07-tv-year-board');
+    await surveyBtnOk('올해 있었던 일(전체 공개)');
     await shot(yp[0].page, '07-phone-year-board');
     // 하나씩 공개 → 되돌리기
     const at = async (text) => host.locator('.yb-card', { hasText: text });
@@ -1454,6 +1493,7 @@ try {
     check('휴대폰도 "즐거웠어요!"·"메리 크리스마스"만(순위·점수 없음)', ph.includes('즐거웠어요') && ph.includes('메리 크리스마스') && !ph.includes('미리') && !/\d+점|\d위/.test(ph) && (await phones[0].page.locator('.rank').count()) === 0);
     await sleep(600);
     await shot(host, '04-tv-bye');
+    await surveyBtnOk('마무리');
     await shot(phones[0].page, '04-phone-bye');
   }
   await host.click('[data-act="menu"]');

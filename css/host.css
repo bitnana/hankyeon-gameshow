@@ -31,6 +31,10 @@ body.tv {
 body[data-phase='show'] #santa, body[data-phase='vote'] #santa, body[data-phase='reveal'] #santa, body[data-phase='pick'] #santa, body[data-phase='drawing'] #santa, body[data-phase='closed'] #santa, body[data-phase='answers'] #santa { display: none; }
 #timer { min-width: 4.4rem; height: 3.2rem; padding: 0 0.8rem; border-radius: 999px; background: var(--ivory); color: var(--walnut-dark); display: grid; place-items: center; font-family: var(--font-title); font-size: 2.2rem; }
 #timer.hurry { background: var(--terra); color: #fff; animation: pulse 1s infinite; }
+/* 설문 QR 버튼: 위쪽 띠 맨 오른쪽 끝(타이머가 떠도 그 오른쪽) */
+.survey-btn { flex: none; margin-left: -0.8rem; height: 2.5rem; padding: 0 1rem; border: 0; border-radius: 999px; background: rgba(246, 239, 228, 0.16); color: var(--ivory); font-family: var(--font-title); font-size: 1.1rem; line-height: 1; white-space: nowrap; transition: background 0.15s ease; }
+.survey-btn:hover { background: rgba(246, 239, 228, 0.28); }
+.survey-btn:focus-visible { outline: 0.15rem solid var(--ivory); outline-offset: 0.12rem; }
 #timerbar { height: 0.4rem; flex: none; background: var(--ivory-3); }
 #timerbar i { display: block; height: 100%; width: 0; background: var(--terra); transition: width 0.2s linear; }
 
@@ -501,6 +505,17 @@ body.has-work #main { padding-bottom: 4.6rem; }
 .br-nav .btn { font-size: 1.2rem; padding: 0.55em 1.3em; white-space: nowrap; }
 .br-who-btn { background: var(--green); color: #fff; box-shadow: 0 0.2em 0 var(--walnut-dark); min-width: 14rem; }
 .br-keys { position: absolute; right: 0; font-size: 0.95rem; color: var(--walnut-soft); white-space: nowrap; }
+
+/* ── 설문 QR 창(어느 단계에서나 열림. 다른 창보다 위, 관리자 입구보다는 아래) ── */
+#survey { position: fixed; inset: 0; z-index: 12; background: rgba(23, 30, 26, 0.62); display: grid; place-items: center; }
+.sv-box { position: relative; max-width: 94vw; max-height: 94vh; background: var(--ivory); border-radius: 1.6rem; border-top: 0.6rem solid var(--terra); padding: 1.5rem 3.4rem 1.5rem; display: flex; flex-direction: column; align-items: center; gap: 0.5rem; text-align: center; box-shadow: 0 1.2rem 3rem rgba(0, 0, 0, 0.35); animation: pop-in 0.2s ease; }
+.sv-box h2 { font-size: 2.8rem; line-height: 1.2; color: var(--walnut-dark); }
+.sv-sub { font-size: 1.6rem; font-weight: 700; line-height: 1.4; color: var(--walnut); word-break: keep-all; }
+.sv-qr { display: block; width: min(28rem, 80vw, 60vh); height: auto; aspect-ratio: 1; margin-top: 0.5rem; background: #fff; border-radius: 1.2rem; box-shadow: 0 0.3rem 0.9rem rgba(88, 69, 54, 0.14); }
+.sv-link { font-size: 1.05rem; color: var(--walnut-soft); letter-spacing: 0.02em; user-select: all; }
+.sv-close { position: absolute; top: 0.9rem; right: 0.9rem; width: 2.8rem; height: 2.8rem; border: 0; border-radius: 50%; background: var(--ivory-2); color: var(--walnut); font-size: 1.3rem; line-height: 1; display: grid; place-items: center; }
+.sv-close:hover { background: var(--ivory-3); }
+.sv-close:focus-visible { outline: 0.2rem solid var(--walnut); outline-offset: 0.15rem; }
 
 /* ── 관리자 모드 입구(비밀번호). 휴대폰에서 열어도 읽히게 최소 크기를 둔다 ── */
 body.locked > *:not(#gate):not(#snow) { visibility: hidden; }
