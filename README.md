@@ -288,6 +288,7 @@ python3 -m http.server 8000
 
 - **공개 PeerJS 서버(0.peerjs.com)에 의존**합니다. 처음 연결할 때만 쓰이지만, 이 서버가 느리거나 죽어 있으면 입장이 안 됩니다. (이미 연결된 참가자는 계속 할 수 있습니다.) 필요하면 `config.js`의 `peer`에 다른 PeerJS 서버를 적을 수 있습니다.
 - **회사·공용 와이파이, 일부 통신사 망에서는 WebRTC가 막혀** 연결이 안 될 수 있습니다. 대부분 LTE/5G로 바꾸면 해결됩니다. 꼭 전날 한켠 와이파이에서 시험해 보세요.
+- **직접 연결이 안 되는 휴대폰은 예비 통로로 붙습니다.** 휴대폰과 TV가 3초 안에 직접(WebRTC) 연결되지 못하면 공개 중계 서버(MQTT: broker.emqx.io, broker.hivemq.com)를 거쳐 주고받습니다(`js/relay.js`). 내용은 휴대폰과 TV만 아는 열쇠로 암호화합니다. PeerJS 기본 중계(TURN) 서버가 없어져서(2026-12-19 확인) 통신사·Wi-Fi 조합에 따라 iPhone 등이 "방에 들어가는 중…"에서 멈추던 문제의 대책입니다. 확인: `cd tests && node relay-reload.mjs`(TV 새로고침 뒤 기록 유지 포함), `node wk-join.mjs [주소] webkit block`(WebKit 설치 필요: `npx playwright-core install webkit`).
 - PeerJS, QR 라이브러리, 글꼴을 CDN에서 불러오므로 **인터넷이 꼭 필요**합니다. (버전 고정: peerjs 1.5.4, qrcode-generator 1.4.4)
 - 게임 상태는 **TV 브라우저 한 곳에만** 있습니다. TV 브라우저의 저장 데이터를 지우거나 다른 브라우저로 바꾸면 진행 중인 게임과 직접 고친 밸런스 질문·제시어가 사라집니다. 같은 방을 두 탭에서 동시에 열 수 없습니다.
 - 참가자 휴대폰에는 그림이 보이지 않습니다(그림은 TV로 봅니다). 한자리에 모여서 하는 게임 기준입니다.

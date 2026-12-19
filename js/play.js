@@ -3,6 +3,7 @@
 // 입장 순서(고정): 이름 → 내 취향 3개 → 밸런스 질문 전부 → (전체 모드만 소개) → 대기 → 게임
 import { $, $$, esc, parseLines, cleanText, shuffle, peerId, newPeer, keepAwake, letItSnow, flySanta, YEAR_MAX, NEXT_INFO } from './common.js';
 import { Board, COLORS, COLOR_NAMES, ERASER, SIZE } from './board.js';
+import { relayDial, relayOk } from './relay.js';
 
 const TMI_POOL = parseLines(window.HANKYEON_TMI);
 const ME_KEY = 'hankyeon-me-v1';
@@ -85,6 +86,12 @@ let conn = null;
 let gen = 0;
 let retryT = null;
 let openT = null;
+// 예비 통로(js/relay.js): 직접 연결이 RELAY_AFTER 안에 안 열리면 공개 중계 서버를 거쳐 붙는다.
+const RELAY_AFTER = 3000;
+let relay = null; // 예비 통로로 붙는 중이거나 붙어 있는 연결
+let relayT = null;
+let relayTries = 0;
+let offSince = 0; // 연결을 시도하기 시작한 때(붙으면 0)
 let online = false;
 let lastPing = 0;
 let deadlineAt = null;
@@ -115,10 +122,51 @@ function send(msg) {
 }
 
 function teardown() {
-  try { if (conn) conn.close(); } catch { /* 무시 */ }
-  try { if (peer) peer.destroy(); } catch { /* 무시 */ }
+  const c = conn;
+  const p = peer;
   conn = null;
   peer = null;
+  if (c && c === relay) relay = null;
+  try { if (c) c.close(); } catch { /* 무시 */ }
+  try { if (p) p.destroy(); } catch { /* 무시 */ }
+}
+
+/** 예비 통로 시도까지 모두 그만둔다(첫 화면으로 돌아가거나 멈출 때). */
+function dropRelay() {
+  clearTimeout(relayT);
+  relayT = null;
+  const r = relay;
+  relay = null;
+  if (r && r !== conn) { try { r.close(); } catch { /* 무시 */ } }
+}
+
+window.__hkConn = () => (!online ? 'offline' : conn && conn.relay ? 'relay' : 'direct'); // 자동 테스트·점검용: 지금 붙어 있는 통로
+
+/** 직접 연결이 안 열리면 예비 통로로 붙는다. 열쇠 교환이 끝나면 직접 연결 시도를 접고 이 통로로 입장한다. */
+function tryRelay() {
+  relayT = null;
+  if (relay || online || stopped || mode !== 'live' || !relayOk()) return;
+  let r;
+  try { r = relayDial(room, relayTries++); } catch { return; }
+  relay = r;
+  r.on('open', () => {
+    if (relay !== r) { try { r.close(); } catch { /* 무시 */ } return; }
+    // 그 사이 직접 연결이 열렸으면(입장 메시지를 이미 보냈으면) 예비 통로는 닫는다.
+    if (online || stopped || mode !== 'live' || (conn && conn.open)) return dropRelay();
+    const my = ++gen;
+    clearTimeout(retryT);
+    retryT = null;
+    clearTimeout(openT);
+    teardown();
+    conn = r;
+    try { r.send({ t: 'join', name: me.name, key: me.key, epoch: me.epoch || '' }); } catch { /* 닫혔으면 아래 close에서 다시 붙는다 */ }
+    openT = setTimeout(() => { if (my === gen && !online) lost(my); }, 12000);
+  });
+  r.on('data', (m) => { if (conn === r) onData(m); });
+  r.on('close', () => {
+    if (relay === r) relay = null;
+    if (conn === r) { conn = null; lost(gen); } else if (mode === 'live' && !online && !stopped && !relayT) relayT = setTimeout(tryRelay, 1500);
+  });
 }
 
 function connect() {
@@ -129,6 +177,8 @@ function connect() {
   teardown();
   online = false;
   renderNet();
+  if (!offSince) offSince = Date.now();
+  if (!relay && !relayT) relayT = setTimeout(tryRelay, Math.max(0, RELAY_AFTER - (Date.now() - offSince)));
   let p;
   try { p = newPeer(); } catch { return lost(my); }
   peer = p;
@@ -137,8 +187,8 @@ function connect() {
     if (my !== gen) return;
     const c = p.connect(peerId(room), { reliable: true, serialization: 'json' });
     conn = c;
-    c.on('open', () => { if (my === gen) c.send({ t: 'join', name: me.name, key: me.key, epoch: me.epoch || '' }); });
-    c.on('data', (m) => { if (my === gen) onData(m); });
+    c.on('open', () => { if (my === gen && conn === c) c.send({ t: 'join', name: me.name, key: me.key, epoch: me.epoch || '' }); });
+    c.on('data', (m) => { if (my === gen && conn === c) onData(m); });
     c.on('close', () => lost(my));
     c.on('error', () => lost(my));
   });
@@ -161,6 +211,7 @@ function stop(text) {
   stopped = text;
   gen++;
   clearTimeout(retryT);
+  dropRelay();
   teardown();
   render();
 }
@@ -170,6 +221,8 @@ function onData(m) {
   switch (m.t) {
     case 'joined':
       online = true;
+      offSince = 0;
+      dropRelay(); // 직접 연결로 붙었으면 예비 통로 시도를 접는다(예비 통로로 붙었으면 그대로 둔다)
       hostMissing = false;
       lastPing = Date.now();
       me.name = m.name;
@@ -189,6 +242,7 @@ function onData(m) {
       mode = 'form';
       S = null;
       gen++;
+      dropRelay();
       teardown();
       render();
       break;
@@ -229,6 +283,7 @@ function onData(m) {
       mode = 'form';
       gen++;
       clearTimeout(retryT);
+      dropRelay();
       teardown();
       location.reload(); // 쓰던 답·그림 같은 화면 속 기록까지 깨끗이 비운다
       break;
