@@ -33,7 +33,7 @@ try {
   check('전체 게임쇼 모드로 전환(기본은 크리스마스 파티)', (await G()).settings.mode === 'full' && (await host.locator('#lobbyTitle').textContent()) === 'TMI 게임쇼' && !(await host.evaluate(() => document.body.classList.contains('xmas'))));
   check('참가 주소에 방 코드 포함', (await host.locator('#joinUrl').textContent()).includes(`play.html?room=${code}&t=f`));
   const NQ = await host.evaluate(() => window.__hankyeon.balancePool().length);
-  check('전체 모드 밸런스 질문 10개', NQ === 10, `${NQ}개`);
+  check('전체 모드 밸런스 질문 17개(크리스마스 파티 모드와 같은 목록)', NQ === 17, `${NQ}개`);
 
   const phones = [];
   for (const [i, name] of NAMES.entries()) {
