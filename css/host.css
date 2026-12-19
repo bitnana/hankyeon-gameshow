@@ -160,6 +160,8 @@ body[data-stage="draw"] .intro-emoji { font-size: 4.6rem; }
 .q-no { font-family: var(--font-title); font-size: 1.5rem; background: var(--walnut); color: var(--ivory); padding: 0.25em 0.9em; border-radius: 999px; white-space: nowrap; }
 .q-title { font-family: var(--font-title); font-size: 2.3rem; color: var(--walnut-dark); flex: 1; min-width: 0; }
 .q-title b { color: var(--terra); font-weight: 400; }
+.q-title .q-topic { margin-right: 0.5em; }
+.q-title small { font-size: 0.62em; color: var(--walnut-soft); white-space: nowrap; }
 .q-count { font-size: 1.4rem; font-weight: 700; color: var(--walnut); background: var(--ivory-2); padding: 0.3em 0.9em; border-radius: 999px; white-space: nowrap; }
 .foot-hint { text-align: center; font-family: var(--font-serif); font-size: 1.6rem; color: var(--walnut); flex: none; }
 .foot-hint em, .dv-banner em { font-style: normal; font-family: var(--font-title); color: var(--terra); }

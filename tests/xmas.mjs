@@ -175,7 +175,7 @@ try {
     const g = await G();
     check('전체 게임쇼 모드로 전환: 제목·TMI 설정', g.settings.mode === 'full' && !(await hasClass(host, 'xmas')) && (await host.locator('#lobbyTitle').textContent()) === 'TMI 게임쇼' && (await host.locator('#brandTitle').textContent()) === 'TMI 게임쇼' && (await host.locator('[data-k="tmiPer"]').count()) > 0);
     check('전체 모드에서는 눈·썰매 꾸밈 숨김, 참가 주소에 t=f', (await host.evaluate(() => getComputedStyle(document.querySelector('#snow')).display)) === 'none' && !(await sledShown(host)) && (await host.locator('#joinUrl').textContent()).endsWith(`play.html?room=${code}&t=f`));
-    check('전체 모드 밸런스 질문은 다른 목록(10개)', (await pool()).length === 10);
+    check('전체 모드 밸런스 질문도 같은 17개', (await pool()).length === 17);
     check('전체 모드는 "게임쇼 시작" 버튼 하나(게임별 시작 버튼 숨김)', (await host.locator('#startBtn').textContent()) === '게임쇼 시작 ▶' && !(await host.locator('#startBalBtn').isVisible()) && !(await host.locator('#startDrawBtn').isVisible()));
   }
   await host.click('[data-act="mode"][data-v="xmas"]');
@@ -183,25 +183,25 @@ try {
 
   step('0. 로비: 밸런스 질문 편집 · 저장 · 되돌리기');
   const defaults = await pool();
-  check('크리스마스 기본 밸런스 질문 12개 켜짐(예비 포함 20개 이상)', defaults.length === 12 && (await host.evaluate(() => window.HANKYEON_BALANCE_XMAS.split('\n').filter((l) => / vs /.test(l)).length)) >= 20, `${defaults.length}개`);
-  check('편집 버튼에 "12개 · 기본" 표시', (await host.locator('#editBalanceBtn').textContent()).includes('12개 · 기본'));
+  check('크리스마스 기본 밸런스 질문 17개(제목 포함, 순서 그대로)', defaults.length === 17 && defaults.every((q) => q.t && q.a && q.b) && defaults[0].t === '크리스마스 선물' && defaults[2].a === '팥붕' && defaults[16].t === '탕수육' && defaults[16].b === '찍먹', `${defaults.length}개`);
+  check('편집 버튼에 "17개 · 기본" 표시', (await host.locator('#editBalanceBtn').textContent()).includes('17개 · 기본'));
   await host.click('#editBalanceBtn');
   await host.waitForSelector('#editor:not([hidden])');
-  check('편집 칸에 지금 질문이 한 줄에 하나씩', (await host.inputValue('#edText')).includes('레드 와인 vs 화이트 와인\n'));
+  check('편집 칸에 지금 질문이 한 줄에 하나씩', (await host.inputValue('#edText')).includes('붕어빵: 팥붕 vs 슈붕\n'));
   await shot(host, '00-tv-editor');
   await host.fill('#edText', '레드 와인 vs 화이트 와인\n형식이 틀린 줄\n눈사람 vs 눈싸움\n하나 vs 둘 vs 셋');
   check('형식이 틀린 줄을 저장 전에 알려 줌(줄 번호 포함)', await host.evaluate(() => { const t = document.querySelector('#edStatus'); return t.classList.contains('bad') && t.textContent.includes('2번째 줄') && t.textContent.includes('4번째 줄'); }), (await host.locator('#edStatus').textContent()).slice(0, 60));
   await shot(host, '00-tv-editor-error');
   await host.click('[data-act="ed-save"]');
   await sleep(300);
-  check('틀린 줄이 있으면 저장되지 않음', (await host.locator('#editor').isVisible()) && (await pool()).length === 12 && (await host.evaluate(() => localStorage.getItem('hankyeon-balance-custom-v1'))) === null);
+  check('틀린 줄이 있으면 저장되지 않음', (await host.locator('#editor').isVisible()) && (await pool()).length === 17 && (await host.evaluate(() => localStorage.getItem('hankyeon-balance-custom-v2'))) === null);
   await host.fill('#edText', '레드 와인 vs 화이트 와인\n눈사람 vs 눈싸움\n# 메모는 무시\n\n트리 vs 리스\n귤 vs 군고구마');
   check('고치면 "질문 4개"로 확인', (await host.locator('#edStatus').textContent()).includes('질문 4개') && (await host.evaluate(() => document.querySelector('#edStatus').classList.contains('ok'))));
   await host.click('[data-act="ed-save"]');
   await host.waitForSelector('#editor', { state: 'hidden' });
   {
     const p = await pool();
-    const saved = await host.evaluate(() => JSON.parse(localStorage.getItem('hankyeon-balance-custom-v1')));
+    const saved = await host.evaluate(() => JSON.parse(localStorage.getItem('hankyeon-balance-custom-v2')));
     check('저장: 질문 목록이 고친 내용으로 바뀜', p.length === 4 && p[1].a === '눈사람' && p[3].b === '군고구마' && typeof saved.xmas === 'string');
     check('편집 버튼에 "4개 · 직접 고침" 표시', (await host.locator('#editBalanceBtn').textContent()).includes('4개 · 직접 고침'));
   }
@@ -215,10 +215,10 @@ try {
   await host.click('#editBalanceBtn');
   await host.click('[data-act="ed-reset"]');
   await sleep(200);
-  check('기본값으로 되돌리기: 확인 뒤 기본 12개로 복구', dialogs.some((m) => m.includes('기본 목록으로 되돌릴까요')) && (await pool()).length === 12 && (await host.inputValue('#edText')).includes('뱅쇼 vs 핫초코') && (await host.evaluate(() => localStorage.getItem('hankyeon-balance-custom-v1'))) === '{}');
+  check('기본값으로 되돌리기: 확인 뒤 기본 17개로 복구', dialogs.some((m) => m.includes('기본 목록으로 되돌릴까요')) && (await pool()).length === 17 && (await host.inputValue('#edText')).includes('붕어빵: 팥붕 vs 슈붕') && (await host.evaluate(() => localStorage.getItem('hankyeon-balance-custom-v2'))) === '{}');
   await host.click('[data-act="ed-close"]');
   await host.waitForSelector('#editor', { state: 'hidden' });
-  check('되돌린 뒤 편집 버튼 "12개 · 기본"', (await host.locator('#editBalanceBtn').textContent()).includes('12개 · 기본'));
+  check('되돌린 뒤 편집 버튼 "17개 · 기본"', (await host.locator('#editBalanceBtn').textContent()).includes('17개 · 기본'));
 
   step('0. 로비: 캐치마인드 제시어 편집 · 저장 · 되돌리기');
   {
@@ -288,7 +288,7 @@ try {
     check('제시어 기본값으로 되돌리기', dialogs.some((m) => m.includes('캐치마인드 제시어') && m.includes('되돌릴까요')) && (await wpool()).length === nDefault);
     await host.click('[data-act="ed-close"]');
     await host.waitForSelector('#editor', { state: 'hidden' });
-    check('밸런스 질문은 제시어 편집의 영향을 받지 않음', (await pool()).length === 12 && (await host.locator('#editWordsBtn').textContent()).includes(`${nDefault}개 · 기본`));
+    check('밸런스 질문은 제시어 편집의 영향을 받지 않음', (await pool()).length === 17 && (await host.locator('#editWordsBtn').textContent()).includes(`${nDefault}개 · 기본`));
   }
 
   // ───────── 0. 입장: 이름 → 취향 3개 → 밸런스 질문 전부 고르기 ─────────
@@ -334,17 +334,17 @@ try {
   check('참가자 4명 입장, 취향 3개씩 방장에게 전달', (await G()).players.length === 4 && (await G()).players.every((p, i) => p.tastes.join('|') === TASTES[i].join('|')));
   {
     const p = phones[0].page;
-    check('취향 다음 화면은 밸런스 질문(TMI·진실거짓 작성 화면 없음)', (await p.locator('.profile').count()) === 0 && (await p.locator('.bal-prog span').textContent()) === '1 / 12' && (await p.locator('.steps li.on').textContent()).includes('밸런스'));
+    check('취향 다음 화면은 밸런스 질문(TMI·진실거짓 작성 화면 없음)', (await p.locator('.profile').count()) === 0 && (await p.locator('.bal-prog span').textContent()) === '1 / 17' && (await p.locator('.steps li.on').textContent()).includes('밸런스'));
     check('건너뛰기 버튼 없음(이전 질문만)', !(await p.locator('#app').textContent()).includes('건너뛰기') && (await p.locator('[data-act="bal-go"]').count()) === 0);
     check('고른 답이 TV에 공개된다고 미리 안내', (await p.locator('.balq .guide').textContent()).includes('TV에 공개'));
     await shot(p, '00-phone-balance-pick');
-    check('TV 로비에 "고르는 중 0/12"', (await host.locator('.slot.writing').count()) === 4 && (await host.locator('.slot.writing span').first().textContent()) === '고르는 중 0/12');
+    check('TV 로비에 "고르는 중 0/17"', (await host.locator('.slot.writing').count()) === 4 && (await host.locator('.slot.writing span').first().textContent()) === '고르는 중 0/17');
     check('시작 전 안내: 아직 입장하는 중', (await host.locator('#startNote').textContent()).includes('4명이 입장하는 중'));
 
     await answerBalance(p, PICK(0), 5);
     await waitHost(() => Object.keys(window.__hankyeon.G.players[0].bal).length === 5);
-    await host.waitForFunction(() => document.querySelector('.slot span').textContent === '고르는 중 5/12');
-    check('고를 때마다 TV에 진행 표시(5/12)', true);
+    await host.waitForFunction(() => document.querySelector('.slot span').textContent === '고르는 중 5/17');
+    check('고를 때마다 TV에 진행 표시(5/17)', true);
     // 이전 질문으로 돌아가 답 바꾸기
     await p.waitForSelector('.balq [data-act="bal"][data-i="5"]:not([disabled])');
     await p.click('[data-act="bal-go"][data-i="4"]');
@@ -360,7 +360,7 @@ try {
     // 고르는 도중 새로고침해도 이어서
     await p.reload();
     await p.waitForSelector('.balq [data-act="bal"]:not([disabled])', { timeout: 30000 });
-    check('고르는 도중 새로고침 → 이름 다시 묻지 않고 6번째 질문부터', (await p.locator('.bal-prog span').textContent()) === '6 / 12');
+    check('고르는 도중 새로고침 → 이름 다시 묻지 않고 6번째 질문부터', (await p.locator('.bal-prog span').textContent()) === '6 / 17');
     await shot(host, '00-tv-lobby-joining');
   }
   for (const [i, ph] of phones.entries()) {
@@ -369,7 +369,7 @@ try {
     if (i === 1) { await sleep(300); await sledAt(host, 0.2); await shot(host, '00-tv-lobby'); await sledGo(host); } // 2명 입장 완료 + 2명 고르는 중(썰매가 지나가는 순간)
   }
   await waitHost(() => document.querySelectorAll('.slot.ready').length === 4);
-  check('취향 3개 + 밸런스 12개를 다 해야 "입장 완료"(TV 표시)', (await host.locator('.slot.ready span').first().textContent()) === '입장 완료 ✅' && (await G()).players.every((p) => Object.keys(p.bal).length === 12));
+  check('취향 3개 + 밸런스 17개를 다 해야 "입장 완료"(TV 표시)', (await host.locator('.slot.ready span').first().textContent()) === '입장 완료 ✅' && (await G()).players.every((p) => Object.keys(p.bal).length === 17));
   check('휴대폰 "입장 완료!" 화면', (await phones[0].page.locator('#app h1').textContent()) === '입장 완료!');
   check('시작 안내: 모두 준비 완료', (await host.locator('#startNote').textContent()).includes('4명 모두 준비 완료'));
   await shot(phones[0].page, '00-phone-ready');
@@ -393,7 +393,7 @@ try {
     const p = phones[0].page;
     await p.click('[data-act="bal-edit"]');
     await p.waitForSelector('.bal-row');
-    check('로비에서 내 밸런스 답 목록 보기', (await p.locator('.bal-row').count()) === 12 && (await p.locator('.bal-row button.on').count()) === 12);
+    check('로비에서 내 밸런스 답 목록 보기', (await p.locator('.bal-row').count()) === 17 && (await p.locator('.bal-row button.on').count()) === 17);
     await shot(p, '00-phone-balance-edit');
     await p.locator('.bal-row').nth(1).locator('button').nth(1).click();
     await waitHost(() => { const q = window.__hankyeon.balancePool()[1]; return window.__hankyeon.G.players[0].bal[q.a + '|' + q.b] === 'b'; });
@@ -431,12 +431,12 @@ try {
     check('편집 창에 "이미 4명이 답을 골랐어요" 경고', (await host.locator('#edWarn').isVisible()) && (await host.locator('#edWarn').textContent()).includes('이미 4명'));
     const text = await host.inputValue('#edText');
     dialogs.length = 0;
-    await host.fill('#edText', text.replace('뱅쇼 vs 핫초코', '산타 vs 루돌프'));
+    await host.fill('#edText', text.replace('붕어빵: 팥붕 vs 슈붕', '산타 vs 루돌프'));
     await host.click('[data-act="ed-save"]');
     await host.waitForSelector('#editor', { state: 'hidden' });
     check('저장 전에 한 번 더 확인(다시 골라야 하는 질문 수)', dialogs.some((m) => m.includes('이미 4명') && m.includes('질문 1개')), dialogs.join(' / ').slice(0, 80));
     await waitHost(() => document.querySelectorAll('.slot.writing').length === 4);
-    check('TV: 모두 "고르는 중 11/12"로 바뀜', (await host.locator('.slot.writing span').first().textContent()) === '고르는 중 11/12');
+    check('TV: 모두 "고르는 중 16/17"로 바뀜', (await host.locator('.slot.writing span').first().textContent()) === '고르는 중 16/17');
     const p = phones[1].page;
     await p.waitForSelector('.balq [data-act="bal"]:not([disabled])');
     const q = await p.locator('.balq .choice.bal span').allTextContents();
@@ -449,7 +449,7 @@ try {
     }
     await waitHost(() => document.querySelectorAll('.slot.ready').length === 4);
     const g = await G();
-    check('그대로 둔 질문의 답은 유지, 새 질문 답 추가', g.players.every((x) => x.bal['레드 와인|화이트 와인'] && x.bal['산타|루돌프']) && g.players[0].bal['산타|루돌프'] === 'a' && g.players[3].bal['산타|루돌프'] === 'b');
+    check('그대로 둔 질문의 답은 유지, 새 질문 답 추가', g.players.every((x) => x.bal['갖고 싶던 걸 정확히 받기|생각도 못 한 깜짝 선물'] && x.bal['산타|루돌프']) && g.players[0].bal['산타|루돌프'] === 'a' && g.players[3].bal['산타|루돌프'] === 'b');
   }
   const questions = await pool(); // 지금부터 쓰이는 질문(3번째가 "산타 vs 루돌프")
   // 질문 j의 예상 결과: 3번째(바뀐 질문)는 a,a,b,b / 그 밖에는 PICK 규칙
@@ -566,7 +566,7 @@ try {
     const sideNames = (j, k) => NAMES.filter((_, i) => votesOf(j)[i] === k);
     const onlyQ = (r, j) => r.cards.join('|') === `${questions[j].a}|${questions[j].b}` && questions.every((q, i) => i === j || !(r.text.includes(q.a) && r.text.includes(q.b)));
     let r = await br();
-    check('밸런스 결과: 처음엔 1번 문항, 한 번에 한 문항만 보임(전체 표 없음)', r.no === 'Q 1/12' && onlyQ(r, 0) && r.cards.length === 2 && r.prev && !r.next && (await host.locator('.tb, .tb-row').count()) === 0, r.cards.join(' vs '));
+    check('밸런스 결과: 처음엔 1번 문항, 한 번에 한 문항만 보임(전체 표 없음)', r.no === 'Q 1/17' && onlyQ(r, 0) && r.cards.length === 2 && r.prev && !r.next && (await host.locator('.tb, .tb-row').count()) === 0, r.cards.join(' vs '));
     check('밸런스 결과 Q1: 3표 / 1표(75% / 25%), 표가 많은 쪽 강조', r.votes.join(',') === '3표,1표' && r.pcts.join(',') === '75%,25%' && r.win.join(',') === 'true,false' && r.vs === 'VS' && r.none === '', `${r.votes.join(' / ')} · ${r.pcts.join(' / ')}`);
     check('고른 사람 이름은 기본으로 가림', r.a.length + r.b.length === 0 && r.mask === 2 && (await noNames(host, '#dynView')) && (await host.locator('[data-act="tt-all"], [data-act="tt-hide"]').count()) === 0);
     await shot(host, '01-tv-tastes-balance');
@@ -576,11 +576,11 @@ try {
     await shot(host, '01-tv-tastes-balance-names');
     await host.click('[data-act="br-next"]');
     r = await br();
-    check('"다음" → 2번 문항만, 이름은 다시 가림(1표 / 3표)', r.no === 'Q 2/12' && onlyQ(r, 1) && r.votes.join(',') === '1표,3표' && r.pcts.join(',') === '25%,75%' && r.win.join(',') === 'false,true' && r.mask === 2 && r.a.length + r.b.length === 0 && !r.prev);
+    check('"다음" → 2번 문항만, 이름은 다시 가림(1표 / 3표)', r.no === 'Q 2/17' && onlyQ(r, 1) && r.votes.join(',') === '1표,3표' && r.pcts.join(',') === '25%,75%' && r.win.join(',') === 'false,true' && r.mask === 2 && r.a.length + r.b.length === 0 && !r.prev);
     {
       const seq = [];
       for (const key of ['ArrowRight', 'Space', 'ArrowLeft']) { await host.keyboard.press(key); seq.push((await br()).no); }
-      check('키보드: → · 스페이스바 = 다음, ← = 이전', seq.join(',') === 'Q 3/12,Q 4/12,Q 3/12' && (await G()).phase === 'tastes', seq.join(' → '));
+      check('키보드: → · 스페이스바 = 다음, ← = 이전', seq.join(',') === 'Q 3/17,Q 4/17,Q 3/17' && (await G()).phase === 'tastes', seq.join(' → '));
     }
     // 동점·미응답: 답을 잠깐 바꿔서 확인하고 되돌린다(3번을 2:2로, 4번에서 한 명을 미응답으로)
     const qk = (j) => `${questions[j].a}|${questions[j].b}`;
@@ -593,15 +593,15 @@ try {
       H.render();
     }, [qk(2), qk(3)]);
     r = await br();
-    check('동점이면 "동점" 표시(2표 / 2표, 50% / 50%)', r.no === 'Q 3/12' && r.votes.join(',') === '2표,2표' && r.pcts.join(',') === '50%,50%' && r.vs === '동점' && r.title.includes('동점') && r.win.join(',') === 'true,true', `${r.votes.join(' / ')} · ${r.vs}`);
+    check('동점이면 "동점" 표시(2표 / 2표, 50% / 50%)', r.no === 'Q 3/17' && r.votes.join(',') === '2표,2표' && r.pcts.join(',') === '50%,50%' && r.vs === '동점' && r.title.includes('동점') && r.win.join(',') === 'true,true', `${r.votes.join(' / ')} · ${r.vs}`);
     await shot(host, '01-tv-tastes-balance-tie');
     await host.keyboard.press('ArrowRight');
     r = await br();
-    check('아직 답 안 한 사람은 "미응답 n명"(1표 / 2표)', r.no === 'Q 4/12' && r.none === '미응답 1명' && r.votes.join(',') === '1표,2표' && r.pcts.join(',') === '33%,67%', `${r.votes.join(' / ')} · ${r.none}`);
+    check('아직 답 안 한 사람은 "미응답 n명"(1표 / 2표)', r.no === 'Q 4/17' && r.none === '미응답 1명' && r.votes.join(',') === '1표,2표' && r.pcts.join(',') === '33%,67%', `${r.votes.join(' / ')} · ${r.none}`);
     await host.evaluate(([k3, k4]) => { const H = window.__hankyeon; H.G.players.forEach((p, i) => { [p.bal[k3], p.bal[k4]] = H.G._keep[i]; }); delete H.G._keep; H.sync(); }, [qk(2), qk(3)]);
-    for (let i = 0; i < 9; i++) await host.keyboard.press('ArrowRight');
+    for (let i = 0; i < 14; i++) await host.keyboard.press('ArrowRight');
     r = await br();
-    check('마지막 문항(Q 12/12)에서는 더 넘어가지 않음', r.no === 'Q 12/12' && r.next && onlyQ(r, 11) && r.votes.join(',') === '1표,3표');
+    check('마지막 문항(Q 17/17)에서는 더 넘어가지 않음', r.no === 'Q 17/17' && r.next && onlyQ(r, 16) && r.votes.join(',') === '3표,1표');
     await host.click('[data-act="tt-tab"][data-v="tastes"]');
     await host.waitForSelector('.tt-card');
 
@@ -622,7 +622,7 @@ try {
     check('화면을 다시 열어도 같은 카드 순서(글자 A~D가 같은 사람)', cards.map((c) => c.id).join(',') === order.join(',') && cards.every((c, i) => c.label === LABELS[i]));
     await host.click('[data-act="tt-tab"][data-v="bal"]');
     await host.waitForSelector('.br');
-    check('다시 열면 밸런스 결과는 1번 문항부터', (await br()).no === 'Q 1/12');
+    check('다시 열면 밸런스 결과는 1번 문항부터', (await br()).no === 'Q 1/17');
     await host.click('[data-act="tt-tab"][data-v="tastes"]');
     await host.waitForSelector('.tt-card');
 
@@ -644,7 +644,7 @@ try {
   {
     const titles = await host.locator('.game-card b').allTextContents();
     check('로비 다음은 "게임 고르기"(순서 고정 없음): 밸런스 · 캐치마인드 · 올해 있었던 일', titles.join(',') === '밸런스 게임,크리스마스 캐치마인드,올해 있었던 일', titles.join(','));
-    check('게임 카드에 질문 수·인원 표시', (await host.locator('.game-card .gc-note').allTextContents()).join('|') === '질문 12개|4명 · 한 사람당 1번 그려요|4명 · 한 사람당 3개까지 적어요');
+    check('게임 카드에 질문 수·인원 표시', (await host.locator('.game-card .gc-note').allTextContents()).join('|') === '질문 17개|4명 · 한 사람당 1번 그려요|4명 · 한 사람당 3개까지 적어요');
     check('"끝내기" 버튼 있음', (await host.locator('[data-act="end"]').count()) === 1);
     await phones[0].page.waitForSelector('.big-emoji');
     check('휴대폰: "다음 게임을 고르는 중"', (await phones[0].page.locator('#app h1').textContent()).includes('고르는 중'));
@@ -675,7 +675,7 @@ try {
     await waitHost((n) => { const g = window.__hankyeon.G; return g.phase === 'show' && g.balance.idx === n; }, q);
     const it = questions[q];
     if (q === 0) {
-      check('질문은 목록 순서대로, 전부(1/12)', (await host.locator('#dynView .q-no').textContent()) === 'Q 1/12' && (await host.locator('.bal-card.a p').textContent()) === it.a);
+      check('질문은 목록 순서대로, 전부(1/17)', (await host.locator('#dynView .q-no').textContent()) === 'Q 1/17' && (await host.locator('.bal-card.a p').textContent()) === it.a);
       check('공개 전에는 비율·이름을 숨김', (await host.locator('.bal-pct').count()) === 0 && (await host.locator('.bal-card .chip').count()) === 0);
       const p = phones[3].page;
       await p.waitForSelector('.choice.bal.static');
@@ -713,7 +713,7 @@ try {
   await waitPhase('menu');
   check('밸런스 도중 "게임 고르기로" → 확인 뒤 돌아감', dialogs.some((m) => m.includes('게임 고르기로 돌아갈까요')));
   check('점수 없음(밸런스 게임)', (await G()).players.every((p) => p.score === 0));
-  check('게임 고르기: 밸런스 "1번 했어요 · 남은 질문 9개"', (await host.locator('.game-card.played .gc-done').textContent()).includes('1번') && (await host.locator('.game-card .gc-note').first().textContent()) === '남은 질문 9개 · 이어서 하기');
+  check('게임 고르기: 밸런스 "1번 했어요 · 남은 질문 14개"', (await host.locator('.game-card.played .gc-done').textContent()).includes('1번') && (await host.locator('.game-card .gc-note').first().textContent()) === '남은 질문 14개 · 이어서 하기');
 
   // ───────── 3. 캐치마인드(크리스마스 제시어만) ─────────
   step('3. 크리스마스 캐치마인드');
@@ -1022,7 +1022,7 @@ try {
   await host.reload();
   await waitHost(() => window.__hankyeon && window.__hankyeon.G.phase === 'menu');
   await waitHost(() => window.__hankyeon.G.players.filter((p) => p.connected).length === 4, null, 60000);
-  check('TV 새로고침 → 같은 방·게임 고르기 그대로, 참가자 자동 재접속', (await G()).code === code && (await G()).players.every((p) => p.connected && p.tastes.length === 3 && Object.keys(p.bal).length >= 12));
+  check('TV 새로고침 → 같은 방·게임 고르기 그대로, 참가자 자동 재접속', (await G()).code === code && (await G()).players.every((p) => p.connected && p.tastes.length === 3 && Object.keys(p.bal).length >= 17));
 
   // 같은 게임 한 판 더
   step('3-2. 캐치마인드 한 판 더: 그리는 순서 정하기');
@@ -1185,7 +1185,7 @@ try {
   await fillTastes(late.page, ['늦잠', '야식', '막차']);
   check('늦게 온 사람도 취향 카드 순서에 섞여 들어감(5장)', await host.evaluate(() => { const g = window.__hankyeon.G; return g.tasteOrder.length === 5 && g.players.every((p) => g.tasteOrder.includes(p.id)); }));
   await late.page.waitForSelector('.balq', { timeout: 30000 });
-  check('늦게 온 사람: 취향 다음에 밸런스 질문', (await late.page.locator('.bal-prog span').textContent()) === '1 / 12');
+  check('늦게 온 사람: 취향 다음에 밸런스 질문', (await late.page.locator('.bal-prog span').textContent()) === '1 / 17');
   await shot(host, '01-tv-menu-late');
   await answerBalance(late.page, () => 'b');
   await host.waitForFunction(() => document.querySelector('.menu-wait').textContent.includes('5명 모두 준비 완료'));
@@ -1195,7 +1195,7 @@ try {
   await waitPhase('intro', 'balance');
   await next();
   await waitPhase('show', 'balance');
-  check('밸런스 다시 고르면 안 한 질문부터 이어서(Q 4/12)', (await host.locator('#dynView .q-no').textContent()) === 'Q 4/12' && (await host.locator('.bal-card.a p').textContent()) === questions[3].a);
+  check('밸런스 다시 고르면 안 한 질문부터 이어서(Q 4/17)', (await host.locator('#dynView .q-no').textContent()) === 'Q 4/17' && (await host.locator('.bal-card.a p').textContent()) === questions[3].a);
   await next();
   await waitPhase('reveal', 'balance');
   {
@@ -1309,7 +1309,7 @@ try {
   check('로비 "밸런스 게임 시작" → 밸런스 게임 안내로(GAME 6)', (await host.locator('.intro h1').textContent()) === '밸런스 게임' && (await host.locator('.intro-no').textContent()) === 'GAME 6');
   await next();
   await waitPhase('show', 'balance');
-  check('밸런스 게임은 안 한 질문부터 이어서(Q 5/12)', (await host.locator('#dynView .q-no').textContent()) === 'Q 5/12');
+  check('밸런스 게임은 안 한 질문부터 이어서(Q 5/17)', (await host.locator('#dynView .q-no').textContent()) === 'Q 5/17');
   await host.click('[data-act="skip"]');
   await waitPhase('menu');
   await host.click('[data-act="lobby"]');

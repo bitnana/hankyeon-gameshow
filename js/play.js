@@ -425,7 +425,7 @@ function viewBal() {
   return `<div class="vote balq">
     ${balWasDone ? '' : entrySteps(2)}
     <div class="bal-prog"><span>${i + 1} / ${list.length}</span><div class="bal-progbar"><i style="width:${Math.round((done / list.length) * 100)}%"></i></div></div>
-    <h1>둘 중 하나만 고른다면?</h1>
+    <h1>${q.t ? esc(q.t) : '둘 중 하나만 고른다면?'}</h1>
     ${i === 0 && !mine ? `<p class="guide">입장 전에 질문 <b>${list.length}개</b>를 모두 골라 주세요. 고른 답은 이따가 <b>밸런스 게임에서 TV에 공개</b>돼요!</p>` : ''}
     ${balWasDone ? '<p class="guide"><b>질문이 바뀌었어요.</b> 새 질문만 더 골라 주세요.</p>' : ''}
     ${b('a', q.a)}<div class="vs-mini">VS</div>${b('b', q.b)}
@@ -444,7 +444,7 @@ function viewBalEdit() {
     <p class="sub">바꾸고 싶은 쪽을 누르면 바로 바뀌어요.</p>
     ${balList().map((q, i) => {
     const mine = balLocal[balKey(q)];
-    return `<div class="bal-row"><button class="${mine === 'a' ? 'on' : ''}" data-act="bal-set" data-i="${i}" data-v="a">${esc(q.a)}</button><span>vs</span><button class="${mine === 'b' ? 'on' : ''}" data-act="bal-set" data-i="${i}" data-v="b">${esc(q.b)}</button></div>`;
+    return `${q.t ? `<div class="bal-row-t">${esc(q.t)}</div>` : ''}<div class="bal-row"><button class="${mine === 'a' ? 'on' : ''}" data-act="bal-set" data-i="${i}" data-v="a">${esc(q.a)}</button><span>vs</span><button class="${mine === 'b' ? 'on' : ''}" data-act="bal-set" data-i="${i}" data-v="b">${esc(q.b)}</button></div>`;
   }).join('')}
     <button class="btn btn-primary btn-block" data-act="bal-done">다 고쳤어요</button>
   </div>`;
@@ -516,7 +516,7 @@ function viewResume() {
   return `<div class="center"><div class="big-emoji">🔌</div><h1>잠시만요!</h1><p class="sub">방장이 게임을 다시 이어가는 중이에요.</p>${tv}</div>`;
 }
 
-const qno = (label) => `<div class="qno">${label} ${S.q.n}/${S.q.total}</div>`;
+const qno = (label) => `<div class="qno">${label} ${S.q.n}/${S.q.total}${S.q.t ? ` · ${esc(S.q.t)}` : ''}</div>`;
 const sec = '<span class="sec" data-bind="sec"></span>';
 
 function viewVote() {

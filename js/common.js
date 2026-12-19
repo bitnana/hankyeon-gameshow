@@ -21,7 +21,7 @@ export function parseLines(text) {
 }
 
 /**
- * "A vs B" 형식의 여러 줄 글자를 검사한다.
+ * "A vs B"(또는 "제목: A vs B") 형식의 여러 줄 글자를 검사한다.
  * items: 쓸 수 있는 질문, bad: 형식이 틀린 줄(몇 번째 줄인지 포함), long: 한쪽이 너무 긴 질문 수
  */
 export function checkBalanceText(text) {
@@ -34,13 +34,16 @@ export function checkBalanceText(text) {
     if (!line || line.startsWith('#')) return;
     const parts = line.split(/\s+vs\.?\s+/i).map((x) => x.trim());
     if (parts.length !== 2 || !parts[0] || !parts[1]) return bad.push({ line: i + 1, text: line });
-    const a = parts[0].slice(0, 40);
+    // "제목: A vs B"처럼 앞에 제목을 붙일 수 있다(쌍점 뒤에 띄어쓰기). 제목은 선택지와 따로 보여 준다.
+    const head = parts[0].match(/^(.+?)\s*[:：]\s+(.+)$/);
+    const t = head ? head[1].trim().slice(0, 20) : '';
+    const a = (head ? head[2].trim() : parts[0]).slice(0, 40);
     const b = parts[1].slice(0, 40);
     const key = a + '|' + b;
     if (seen.has(key)) return; // 같은 질문이 두 번 있으면 한 번만
     seen.add(key);
     if ([...a].length > 18 || [...b].length > 18) long++;
-    items.push({ a, b });
+    items.push(t ? { t, a, b } : { a, b });
   });
   return { items, bad, long };
 }

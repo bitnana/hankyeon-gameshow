@@ -23,7 +23,7 @@ const WORDS_DEFAULT_TEXT = {
 };
 
 const SAVE_KEY = 'hankyeon-host-v2';
-const BAL_KEY = 'hankyeon-balance-custom-v1'; // 관리자가 로비에서 고친 밸런스 질문(모드별)
+const BAL_KEY = 'hankyeon-balance-custom-v2'; // 관리자가 로비에서 고친 밸런스 질문(모드별). 기본 질문을 통째로 바꾸면 버전을 올려 예전 저장값을 쓰지 않는다(v1: 12/18까지).
 const WORDS_KEY = 'hankyeon-words-custom-v1'; // 관리자가 로비에서 고친 캐치마인드 제시어(모드별)
 const YEAR_KEY = 'hankyeon-year-custom-v1'; // 관리자가 로비에서 고친 '올해 있었던 일' 질문 문구(모드별)
 const TASTE_MAX = 14; // 취향 한 칸의 글자 수(TV에 8명이 한 화면에 들어가는 길이)
@@ -579,7 +579,7 @@ function buildBalance() {
   // 아직 공개하지 않은 질문부터 이어서 한다. 전부 공개했으면 처음부터 다시.
   let list = all.filter((q) => !G.balShown.includes(balKey(q)));
   if (!list.length) { G.balShown = []; list = all; }
-  G.balance = { idx: -1, base: all.length - list.length, total: all.length, list: list.map((q) => ({ a: q.a, b: q.b, votes: {}, done: false })) };
+  G.balance = { idx: -1, base: all.length - list.length, total: all.length, list: list.map((q) => ({ t: q.t, a: q.a, b: q.b, votes: {}, done: false })) };
 }
 
 function buildTmi() {
@@ -1154,7 +1154,7 @@ function itemFor(p) {
   if (!it || !['show', 'vote', 'reveal'].includes(ph)) return {};
   const d = G[st];
   if (st === 'balance') {
-    const q = { n: d.base + d.idx + 1, total: d.total, a: it.a, b: it.b, my: (p.bal && p.bal[balKey(it)]) || null };
+    const q = { n: d.base + d.idx + 1, total: d.total, t: it.t, a: it.a, b: it.b, my: (p.bal && p.bal[balKey(it)]) || null };
     if (ph === 'reveal') {
       const vs = Object.values(it.votes);
       q.my = it.votes[p.id] || null;
@@ -1224,7 +1224,7 @@ function stateFor(p) {
     q: itemFor(p),
   };
   // 밸런스 질문 목록은 아직 고르는 중이거나(입장), 로비에서 답을 고칠 수 있을 때만 보낸다.
-  if (left > 0 || G.phase === 'lobby') s.bal = balancePool().map((q) => ({ a: q.a, b: q.b, v: (p.bal && p.bal[balKey(q)]) || null }));
+  if (left > 0 || G.phase === 'lobby') s.bal = balancePool().map((q) => ({ t: q.t, a: q.a, b: q.b, v: (p.bal && p.bal[balKey(q)]) || null }));
   return s;
 }
 
@@ -1382,6 +1382,9 @@ function qHead(label, n, total, title, countBind) {
   return `<div class="q-head"><span class="q-no">${label} ${n}/${total}</span><span class="q-title">${title}</span>${countBind ? '<span class="q-count" data-bind="count"></span>' : ''}</div>`;
 }
 
+/** 밸런스 질문의 제목(있을 때만)을 안내 문구 앞에 크게 붙인다. */
+const balTitle = (q, text) => (q.t ? `<b class="q-topic">${esc(q.t)}</b><small>${text}</small>` : text);
+
 function sizeClass(text, steps) {
   const len = [...String(text)].length;
   for (const [max, cls] of steps) if (len <= max) return cls;
@@ -1467,7 +1470,7 @@ function viewBalance(reveal) {
       <p class="${sizeClass(text, [[8, 'xl'], [14, 'lg'], [99, 'md']])}">${esc(text)}</p>
       ${reveal ? `<div class="bal-score"><div class="bal-pct">${pct(k)}<small>%</small></div><div class="bal-n">${n}<small>표</small></div></div><div class="chips">${side(k).map((p) => chip(p.name)).join('') || '<span class="none">아무도 없음</span>'}</div>` : ''}
     </div>`;
-  return `${qHead('Q', d.base + d.idx + 1, d.total, reveal ? '결과 공개! 왜 골랐는지 얘기해 봐요' : '누가 어느 쪽을 골랐을까요?', !reveal)}
+  return `${qHead('Q', d.base + d.idx + 1, d.total, balTitle(it, reveal ? '결과 공개! 왜 골랐는지 얘기해 봐요' : '누가 어느 쪽을 골랐을까요?'), !reveal)}
     <div class="bal ${reveal ? 'reveal' : ''}">${card('a', it.a, na)}<div class="vs ${reveal && tot && na === nb ? 'tie' : ''}">${reveal && tot && na === nb ? '동점' : 'VS'}</div>${card('b', it.b, nb)}</div>
     ${reveal ? '' : '<p class="foot-hint">다 같이 맞혀 본 다음 <em>결과 공개</em>를 눌러 주세요</p>'}`;
 }
@@ -1599,7 +1602,7 @@ function viewBalResult() {
   };
   const title = !tot ? '아직 답한 사람이 없어요' : tie ? '동점이에요! 🤝' : who ? '이렇게 골랐어요' : '누가 어느 쪽을 골랐을까요?';
   return `<div class="br">
-    <div class="q-head"><span class="q-no">Q ${i + 1}/${pool.length}</span><span class="q-title">${title}</span>${none ? `<span class="br-none">미응답 ${none}명</span>` : ''}</div>
+    <div class="q-head"><span class="q-no">Q ${i + 1}/${pool.length}</span><span class="q-title">${balTitle(q, title)}</span>${none ? `<span class="br-none">미응답 ${none}명</span>` : ''}</div>
     <div class="bal reveal">${card('a', q.a)}<div class="vs ${tie ? 'tie' : ''}">${tie ? '동점' : 'VS'}</div>${card('b', q.b)}</div>
     <div class="br-nav">
       <button class="btn btn-ghost" data-act="br-prev" ${i ? '' : 'disabled'}>◀ 이전</button>
@@ -2157,8 +2160,8 @@ const rowsMode = () => edKind === 'words' && edView === 'rows';
 const TOPIC_IDEAS = ['크리스마스', '겨울', '음식', '동물', '영화', '파티', '스포츠', '일상'];
 const ED_TEXT = {
   balance: {
-    title: '✏️ 밸런스 질문 편집', name: '밸런스 질문', placeholder: '예) 레드 와인 vs 화이트 와인',
-    help: '한 줄에 질문 하나, <b>A vs B</b> 형식으로 적어 주세요. <b>#</b>으로 시작하는 줄은 쓰지 않아요(예비 질문은 #만 지우면 켜져요).<br>참가자는 입장할 때 여기 있는 질문을 <b>전부</b> 고릅니다. 저장하면 이 노트북 브라우저에 남아 다음에도 그대로 쓰여요.',
+    title: '✏️ 밸런스 질문 편집', name: '밸런스 질문', placeholder: '예) 붕어빵: 팥붕 vs 슈붕',
+    help: '한 줄에 질문 하나, <b>A vs B</b> 형식으로 적어 주세요. 앞에 <b>제목:</b>을 붙여 <b>붕어빵: 팥붕 vs 슈붕</b>처럼 적으면 제목이 따로 보여요. <b>#</b>으로 시작하는 줄은 쓰지 않아요(예비 질문은 #만 지우면 켜져요).<br>참가자는 입장할 때 여기 있는 질문을 <b>전부</b> 고릅니다. 저장하면 이 노트북 브라우저에 남아 다음에도 그대로 쓰여요.',
   },
   words: {
     title: '✏️ 제시어 편집', name: '캐치마인드 제시어', placeholder: '[겨울]\n눈사람\n고드름 / 초성 끔',
