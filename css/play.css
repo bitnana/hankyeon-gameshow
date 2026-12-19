@@ -196,6 +196,20 @@ body.drawing-mode #app { padding: 0.5rem 0.6rem calc(env(safe-area-inset-bottom)
 #toast { position: fixed; left: 50%; transform: translateX(-50%); top: 4.2rem; max-width: 88vw; background: var(--walnut-dark); color: var(--ivory); border-radius: 0.9rem; padding: 0.6rem 1rem; font-size: 0.95rem; z-index: 10; text-align: center; animation: rise-in 0.2s ease; }
 
 /* 입장: 밸런스 질문 고르기 */
+/* 2차 참여 투표 */
+.next2 { width: 100%; gap: 0.7rem; }
+.next-short { color: var(--terra-dark); }
+.next2 .guide { word-break: keep-all; }
+.next-info { list-style: none; margin: 0; padding: 0.8rem 1rem; width: 100%; background: var(--paper); border-radius: 1rem; display: grid; gap: 0.35rem; text-align: left; font-size: 0.95rem; line-height: 1.45; color: var(--walnut-dark); word-break: keep-all; }
+.next-info b { display: inline-block; min-width: 5.4em; color: var(--terra-dark); }
+.next-choice { width: 100%; min-height: 4.4rem; border: 0; border-radius: 1.1rem; padding: 0.6rem 1rem; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.3rem; font-family: var(--font-title); font-size: 1.45rem; color: #fff; transition: transform 0.08s ease, opacity 0.15s ease; }
+.next-choice.yes { background: var(--terra); box-shadow: 0 4px 0 var(--terra-dark); }
+.next-choice.no { background: var(--walnut); box-shadow: 0 4px 0 var(--walnut-dark); }
+.next-choice:active { transform: translateY(2px); }
+.next-choice.dim { opacity: 0.45; }
+.next-choice.picked { outline: 4px solid var(--walnut-dark); outline-offset: 2px; }
+.next-choice.no.picked { outline-color: var(--terra); }
+.next-choice em { font-style: normal; font-family: var(--font-body); font-weight: 700; font-size: 0.8rem; background: rgba(255, 255, 255, 0.92); color: var(--walnut-dark); padding: 0.15em 0.8em; border-radius: 999px; }
 .bal-prog { display: flex; align-items: center; gap: 0.7rem; font-family: var(--font-title); font-size: 1.05rem; color: var(--walnut); }
 .bal-prog span { flex: none; min-width: 3.6em; }
 .bal-progbar { flex: 1; height: 0.6rem; border-radius: 999px; background: var(--ivory-3); overflow: hidden; }

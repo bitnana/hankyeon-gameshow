@@ -120,7 +120,7 @@ try {
 
   check('기본 모드가 크리스마스 파티', (await G()).settings.mode === 'xmas' && (await hasClass(host, 'xmas')));
   check('제목 "메리 크리스마스"(로비·위쪽 띠·창 제목)', (await host.locator('#lobbyTitle').textContent()) === '메리 크리스마스' && (await host.locator('#brandTitle').textContent()) === '메리 크리스마스' && (await host.title()) === '한켠 메리 크리스마스 · TV 화면' && !(await host.locator('body').innerText()).includes('솔로들의'));
-  check('위쪽 띠에는 제목과 설문 버튼만(게임 이름 알약 없음)', (await host.locator('#stepper').count()) === 0 && (await host.locator('#topbar').innerText()).replace(/\s+/g, ' ').trim() === '한켠 메리 크리스마스 📝 설문', await host.locator('#topbar').innerText());
+  check('위쪽 띠에는 제목과 next?·설문 버튼만(게임 이름 알약 없음)', (await host.locator('#stepper').count()) === 0 && (await host.locator('#topbar').innerText()).replace(/\s+/g, ' ').trim() === '한켠 메리 크리스마스 next? 📝 설문', await host.locator('#topbar').innerText());
   {
     const s0 = await sledAt(host, 0);
     const s1 = await sledAt(host, 0.1);

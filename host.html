@@ -16,6 +16,8 @@
     <div id="sky" aria-hidden="true"></div>
     <div id="timer" hidden><span id="timerNum">15</span></div>
     <!-- 설문 QR: 어느 단계에서도 맨 오른쪽 위에 보인다(TV 화면에만 있음) -->
+    <!-- 2차 안내·참여 투표: 설문 버튼 왼쪽 -->
+    <button id="nextBtn" class="next-btn" data-act="next-open" aria-haspopup="dialog">next?</button>
     <button id="surveyBtn" class="survey-btn" data-act="survey-open" aria-haspopup="dialog">📝 설문</button>
   </header>
   <div id="timerbar"><i></i></div>
@@ -183,6 +185,14 @@
       <p id="svSub" class="sv-sub">오늘 어떻게 오셨는지 알려 주세요</p>
       <img id="svQr" class="sv-qr" src="img/survey-qr.png" width="1230" height="1230" alt="설문 QR 코드">
       <p class="sv-link">https://naver.me/xAfS9KxP</p>
+    </div>
+  </div>
+
+  <!-- 2차 안내 창: 위쪽 띠의 "next?" 버튼으로 연다. 닫기 = ✕ · 바깥 누르기 · Esc. 안의 글·버튼은 js/host.js 의 renderNext 가 그린다 -->
+  <div id="next2" hidden>
+    <div class="nx-box" role="dialog" aria-modal="true" aria-labelledby="nxTitle">
+      <button id="nxClose" class="sv-close" data-act="next-close" aria-label="닫기" title="닫기 (Esc)">✕</button>
+      <div id="nxBody" class="nx-body"></div>
     </div>
   </div>
 

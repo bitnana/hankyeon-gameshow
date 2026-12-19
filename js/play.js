@@ -1,7 +1,7 @@
 // 한켠 게임쇼 · 참가자(휴대폰) 화면
 // 방장(TV)이 보내 주는 상태(state)에 맞춰 화면을 그리고, 누른 것을 방장에게 보낸다.
 // 입장 순서(고정): 이름 → 내 취향 3개 → 밸런스 질문 전부 → (전체 모드만 소개) → 대기 → 게임
-import { $, $$, esc, parseLines, cleanText, shuffle, peerId, newPeer, keepAwake, letItSnow, flySanta, YEAR_MAX } from './common.js';
+import { $, $$, esc, parseLines, cleanText, shuffle, peerId, newPeer, keepAwake, letItSnow, flySanta, YEAR_MAX, NEXT_INFO } from './common.js';
 import { Board, COLORS, COLOR_NAMES, ERASER, SIZE } from './board.js';
 
 const TMI_POOL = parseLines(window.HANKYEON_TMI);
@@ -710,11 +710,27 @@ function viewEnd() {
   </div>`;
 }
 
+/** 2차 참여 투표: 방장이 TV에서 투표를 열어 둔 동안 뜬다. 고른 뒤에도 다시 고를 수 있다. */
+function viewNext() {
+  const my = S.next.my;
+  const b = (k) => `<button class="next-choice ${k} ${my === k ? 'picked' : my ? 'dim' : ''}" data-act="next-vote" data-v="${k}">${esc(NEXT_INFO[k])}${my === k ? '<em>내가 고른 답</em>' : ''}</button>`;
+  return `<div class="center next2">
+    <div class="big-emoji">🍻</div>
+    <h1>${esc(NEXT_INFO.ask)}</h1>
+    <p class="sub">${esc(NEXT_INFO.sub)}<br><b class="next-short">💬 ${esc(NEXT_INFO.short)}</b></p>
+    <ul class="next-info">${NEXT_INFO.items.map(([k, v]) => `<li><b>${esc(k)}</b>${esc(v)}</li>`).join('')}</ul>
+    ${b('yes')}${b('no')}
+    <p class="guide">${my ? `<b>“${esc(NEXT_INFO[my])}”</b>로 골랐어요. 마음이 바뀌면 다른 쪽을 눌러 주세요.` : '둘 중 하나를 눌러 주세요. 고른 뒤에도 바꿀 수 있어요.'}</p>
+  </div>`;
+}
+
 // ───────────────────────── 화면 고르기·그리기 ─────────────────────────
 function currentView() {
   if (stopped) return ['stopped', viewStopped];
   if (mode === 'form') return [['form', joinErr, room, resetNote].join(':'), viewForm];
   if (!S) return ['connecting:' + hostMissing, viewConnecting];
+  // 2차 참여 투표가 열려 있으면 어느 단계에 있든 그 화면을 먼저 보여 준다(마감하면 원래 화면으로 돌아온다).
+  if (S.next) return ['next:' + (S.next.my || ''), viewNext];
   // 입장(순서 고정): 취향 3개를 적고 → 밸런스 질문을 전부 고르고 → (전체 모드는) 소개를 쓴다
   if (!S.you.tastes || (tasteEditing && S.phase === 'lobby')) return ['tastes:' + !!S.you.tastes, viewTastes];
   if (S.bal && (S.you.balLeft > 0 || balFirstOpen() >= 0)) {
@@ -918,6 +934,8 @@ app.addEventListener('click', (e) => {
       $$('[data-act="vote"]', app).forEach((x) => { x.disabled = true; });
       b.classList.add('picked');
     } else toast('연결을 확인하는 중이에요. 잠시 뒤 다시 눌러 주세요.');
+  } else if (act === 'next-vote') {
+    if (!send({ t: 'next', v: b.dataset.v })) toast('연결을 확인하는 중이에요. 잠시 뒤 다시 눌러 주세요.');
   } else if (act === 'bal') {
     // 입장 질문: 고르면 잠깐 표시한 뒤 다음(아직 안 고른) 질문으로 넘어간다.
     const i = Number(b.dataset.i);

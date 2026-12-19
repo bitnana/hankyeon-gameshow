@@ -35,6 +35,13 @@ body[data-phase='show'] #santa, body[data-phase='vote'] #santa, body[data-phase=
 .survey-btn { flex: none; margin-left: -0.8rem; height: 2.5rem; padding: 0 1rem; border: 0; border-radius: 999px; background: rgba(246, 239, 228, 0.16); color: var(--ivory); font-family: var(--font-title); font-size: 1.1rem; line-height: 1; white-space: nowrap; transition: background 0.15s ease; }
 .survey-btn:hover { background: rgba(246, 239, 228, 0.28); }
 .survey-btn:focus-visible { outline: 0.15rem solid var(--ivory); outline-offset: 0.12rem; }
+/* 2차 안내 버튼: 설문 버튼 바로 왼쪽. 눈에 띄게 금색 */
+.next-btn { flex: none; margin-left: -0.8rem; height: 2.7rem; padding: 0 1.2rem; border: 0; border-radius: 999px; background: #f4c95d; color: #3a2a12; font-family: var(--font-title); font-size: 1.3rem; line-height: 1; white-space: nowrap; box-shadow: 0 0.16rem 0 #b88a1e; transition: filter 0.15s ease; }
+.next-btn:hover { filter: brightness(1.07); }
+.next-btn:focus-visible { outline: 0.15rem solid var(--ivory); outline-offset: 0.12rem; }
+.next-btn small { font-family: var(--font-body); font-weight: 700; font-size: 0.72em; margin-left: 0.4em; }
+.next-btn.live { background: var(--terra); color: #fff; box-shadow: 0 0.16rem 0 var(--terra-dark); }
+.next-btn + .survey-btn { margin-left: -0.6rem; }
 #timerbar { height: 0.4rem; flex: none; background: var(--ivory-3); }
 #timerbar i { display: block; height: 100%; width: 0; background: var(--terra); transition: width 0.2s linear; }
 
@@ -518,6 +525,36 @@ body.has-work #main { padding-bottom: 4.6rem; }
 .sv-close { position: absolute; top: 0.9rem; right: 0.9rem; width: 2.8rem; height: 2.8rem; border: 0; border-radius: 50%; background: var(--ivory-2); color: var(--walnut); font-size: 1.3rem; line-height: 1; display: grid; place-items: center; }
 .sv-close:hover { background: var(--ivory-3); }
 .sv-close:focus-visible { outline: 0.2rem solid var(--walnut); outline-offset: 0.15rem; }
+
+/* ── 2차 안내 창("next?" 버튼). 설문 창과 같은 높이·닫는 방식. TV에서 멀리서도 읽히게 글자를 크게 ── */
+#next2 { position: fixed; inset: 0; z-index: 12; background: rgba(23, 30, 26, 0.62); display: grid; place-items: center; }
+.nx-box { position: relative; width: min(62rem, 94vw); max-height: 94vh; overflow: auto; background: var(--ivory); border-radius: 1.6rem; border-top: 0.6rem solid var(--terra); padding: 1.3rem 3.2rem 1.6rem; box-shadow: 0 1.2rem 3rem rgba(0, 0, 0, 0.35); animation: pop-in 0.2s ease; }
+.nx-body { display: flex; flex-direction: column; align-items: center; gap: 0.5rem; text-align: center; }
+.nx-body h2 { font-size: 3.1rem; line-height: 1.2; color: var(--walnut-dark); }
+.nx-sub { font-family: var(--font-title); font-size: 2.2rem; line-height: 1.3; color: var(--terra); }
+.nx-note { font-size: 1.7rem; font-weight: 700; line-height: 1.4; color: var(--walnut); word-break: keep-all; }
+.nx-list { list-style: none; margin: 0.4rem 0 0; padding: 1rem 1.8rem; align-self: stretch; background: var(--paper); border-radius: 1.2rem; display: grid; gap: 0.5rem; text-align: left; }
+.nx-list li { display: grid; grid-template-columns: 9.5rem 1fr; align-items: baseline; gap: 1rem; font-size: 2rem; line-height: 1.3; color: var(--walnut-dark); word-break: keep-all; }
+.nx-list b { font-family: var(--font-title); font-weight: 400; color: var(--terra); }
+.nx-status { margin-top: 0.3rem; font-size: 1.35rem; line-height: 1.4; color: var(--walnut-soft); }
+.nx-status b { color: var(--walnut-dark); }
+.nx-status.live { color: var(--terra-dark); font-weight: 700; }
+.nx-actions { display: flex; justify-content: center; gap: 1rem; }
+.nx-actions .btn { font-size: 1.5rem; padding: 0.6em 1.5em; white-space: nowrap; min-width: 15rem; }
+.nx-stop { background: var(--walnut-dark); color: #fff; box-shadow: 0 0.2em 0 #000; }
+.nx-view { background: var(--green); color: #fff; box-shadow: 0 0.2em 0 var(--walnut-dark); }
+.nx-result { align-self: stretch; display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 1rem; margin-top: 0.4rem; }
+.nx-col { background: var(--paper); border-radius: 1.2rem; padding: 1.1rem 1rem 1.2rem; display: flex; flex-direction: column; align-items: center; gap: 0.5rem; min-height: 19rem; }
+.nx-col.yes { border-top: 0.5rem solid var(--terra); }
+.nx-col.no { border-top: 0.5rem solid var(--walnut); }
+.nx-col.wait { border-top: 0.5rem solid var(--ivory-3); }
+.nx-label { font-family: var(--font-title); font-size: 1.9rem; color: var(--walnut-dark); }
+.nx-n { font-family: var(--font-title); font-size: 1.8rem; line-height: 1; color: var(--walnut); }
+.nx-n b { font-weight: 400; font-size: 3.2em; color: var(--walnut-dark); margin-right: 0.08em; }
+.nx-col.yes .nx-n b { color: var(--terra); }
+.nx-col .chips { justify-content: center; font-size: 1.6rem; }
+.nx-col.wait .chips { font-size: 1.25rem; }
+.nx-none { font-size: 1.2rem; color: var(--walnut-soft); }
 
 /* ── 관리자 모드 입구(비밀번호). 휴대폰에서 열어도 읽히게 최소 크기를 둔다 ── */
 body.locked > *:not(#gate):not(#snow) { visibility: hidden; }
