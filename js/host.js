@@ -63,7 +63,7 @@ const META = {
 };
 const VOTE_SEC = { tmi: 20, lie: 30 };
 const PICK_SEC = 15;
-const HINT_AT_SEC = 15; // 그리기 시간이 이만큼 남으면 초성 힌트를 보여 준다
+// 초성 힌트는 없앴다(2026-12-19): 설정·문제별 값이 켜져 있어도 어디에도 보여 주지 않는다.
 const DRAW_PHASES = ['pick', 'drawing', 'closed', 'answers', 'reveal']; // 캐치마인드 화면을 쓰는 단계
 const PTS = { tmi: 100, lie: 100, fool: 50, guessMin: 50, guessMax: 150, drawer: 150 };
 // 크리스마스 파티 모드에서만 바뀌는 안내 문구
@@ -77,7 +77,6 @@ const SETTINGS = [
   { k: 'tmiPer', label: 'TMI 문제', opts: [[1, '1인당 1개'], [2, '1인당 2개']], only: 'full' },
   { k: 'drawSec', label: '그림 시간', opts: [[60, '60초'], [80, '80초'], [100, '100초']] },
   { k: 'laps', label: '그림 바퀴', opts: [[1, '1바퀴'], [2, '2바퀴']] },
-  { k: 'hint', label: '초성 힌트', opts: [[true, `${HINT_AT_SEC}초 남으면`], [false, '끄기']] },
   { k: 'work', label: '회사 얘기 카운터', opts: [[false, '숨김'], [true, '켜기']] },
   { k: 'yearMax', label: '올해 있었던 일', opts: [[1, '1개'], [2, '2개'], [3, '3개'], [4, '4개'], [5, '5개']], only: 'xmas', unit: '1인당 최대' },
 ];
@@ -108,7 +107,7 @@ function freshState(code) {
     epoch: newEpoch(), // 휴대폰에 저장된 값과 다르면 그 휴대폰은 옛 기록을 지우고 처음부터 입장한다
     phase: 'lobby', stage: null,
     setV: SETTINGS_V,
-    settings: { mode: 'xmas', tmiPer: 2, drawSec: DRAW_SEC_DEFAULT, laps: 1, hint: true, work: false, sound: true, yearMax: YEAR_MAX_DEFAULT },
+    settings: { mode: 'xmas', tmiPer: 2, drawSec: DRAW_SEC_DEFAULT, laps: 1, hint: false, work: false, sound: true, yearMax: YEAR_MAX_DEFAULT },
     players: [], // { id, key, name, score, connected, tastes: [취향 3개], bal: {질문: 'a'|'b'}, profile, work }
     balance: null, tmi: null, lie: null, draw: null,
     // 올해 있었던 일: { prompt, max, entries: { 참가자 id: [적은 일] }, list: 공개 목록(섞은 순서) [{ id, pid, text }] | null, shown: [이름을 공개한 항목 id] }
@@ -1179,10 +1178,10 @@ function onDeadline() {
 
 // ───────────────────────── 참가자에게 보내는 화면 정보 ─────────────────────────
 function hintText(t) {
-  return t.hintOn ? chosung(t.word) : maskWord(t.word);
+  return maskWord(t.word); // 초성 힌트 없음: 항상 글자 수만 보여 준다
 }
 /** 초성 힌트 설정은 켜져 있는데 이 문제만 힌트를 꺼 둔 경우(화면에 "초성 힌트 없음"으로 알린다) */
-const noHint = (t) => !!G.settings.hint && t.hintOk === false;
+const noHint = () => false; // 초성 힌트를 없애서 따로 알릴 일이 없다
 
 function itemFor(p) {
   const st = G.stage;
@@ -1212,7 +1211,7 @@ function itemFor(p) {
     q.nGuessers = list.length;
     if (ph === 'drawing') {
       q.hint = hintText(t);
-      q.hintOn = t.hintOn;
+      q.hintOn = false;
       q.noHint = noHint(t);
     }
     if (isDrawer && ph !== 'reveal') q.word = t.word;
@@ -1897,7 +1896,7 @@ function renderDraw() {
     $('#dvHint').innerHTML = '<i>?</i>';
   } else if (ph !== 'reveal') {
     const len = [...t.word].filter((c) => c !== ' ').length;
-    $('#dvHintLabel').textContent = `제시어 · ${len}글자${t.hintOn ? ' · 초성 힌트!' : noHint(t) ? ' · 초성 힌트 없음' : ''}`;
+    $('#dvHintLabel').textContent = `제시어 · ${len}글자`;
     $('#dvHint').innerHTML = boxes(hintText(t));
     $('#dvHint').className = 'dv-hint ' + (len > 8 ? 'tiny' : len > 6 ? 'small' : '');
     // 그리기가 끝나면 공개 버튼 두 개를 순서대로 누른다: ① 답 공개 → ② 정답 공개
@@ -1994,10 +1993,6 @@ function tick() {
   if (!G.deadline) return;
   updateTimer();
   const rem = G.deadline - Date.now();
-  if (G.phase === 'drawing' && G.settings.hint && G.draw.turn.hintOk !== false && !G.draw.turn.hintOn && rem <= HINT_AT_SEC * 1000) {
-    G.draw.turn.hintOn = true;
-    sync();
-  }
   if (rem <= 0) return onDeadline();
   const sec = Math.ceil(rem / 1000);
   if (sec <= 5 && sec !== lastTickSec && G.phase !== 'pick') { lastTickSec = sec; sfx.tick(); }
@@ -2262,9 +2257,9 @@ const ED_TEXT = {
     help: '한 줄에 질문 하나, <b>A vs B</b> 형식으로 적어 주세요. 앞에 <b>제목:</b>을 붙여 <b>붕어빵: 팥붕 vs 슈붕</b>처럼 적으면 제목이 따로 보여요. <b>#</b>으로 시작하는 줄은 쓰지 않아요(예비 질문은 #만 지우면 켜져요).<br>참가자는 입장할 때 여기 있는 질문을 <b>전부</b> 고릅니다. 저장하면 이 노트북 브라우저에 남아 다음에도 그대로 쓰여요.',
   },
   words: {
-    title: '✏️ 제시어 편집', name: '캐치마인드 제시어', placeholder: '[겨울]\n눈사람\n고드름 / 초성 끔',
-    help: `문제마다 <b>주제</b>(${TOPIC_MAX}자까지)를 적고 <b>초성 힌트</b>를 켜고 끌 수 있어요. 주제는 그리는 동안 TV와 휴대폰에 크게 보이고, 초성은 켜 둔 문제만 15초 남았을 때 나와요.<br>그리는 사람에게 이 중 <b>3개</b>가 무작위로 나와 하나를 고릅니다. 저장하면 이 노트북 브라우저에 남아 다음에도 그대로 쓰여요.`,
-    helpText: `한 줄에 제시어 하나(<b>${WORD_MAX}자까지</b>). <b>[주제]</b> 줄 아래에 적은 제시어는 그 주제가 돼요. 제시어 뒤에 <b>/ 초성 끔</b>을 붙이면 그 문제는 초성 힌트를 보여 주지 않아요.<br><b>#</b>으로 시작하는 줄은 쓰지 않아요. 저장하면 이 노트북 브라우저에 남아 다음에도 그대로 쓰여요.`,
+    title: '✏️ 제시어 편집', name: '캐치마인드 제시어', placeholder: '[겨울]\n눈사람\n고드름',
+    help: `문제마다 <b>주제</b>(${TOPIC_MAX}자까지)를 적을 수 있어요. 주제는 그리는 동안 TV와 휴대폰에 크게 보여요.<br>그리는 사람에게 이 중 <b>3개</b>가 무작위로 나와 하나를 고릅니다. 저장하면 이 노트북 브라우저에 남아 다음에도 그대로 쓰여요.`,
+    helpText: `한 줄에 제시어 하나(<b>${WORD_MAX}자까지</b>). <b>[주제]</b> 줄 아래에 적은 제시어는 그 주제가 돼요.<br><b>#</b>으로 시작하는 줄은 쓰지 않아요. 저장하면 이 노트북 브라우저에 남아 다음에도 그대로 쓰여요.`,
   },
   year: {
     title: '✏️ 질문 문구 편집', name: '올해 있었던 일 질문 문구', placeholder: YEAR_PROMPT_DEFAULT,
@@ -2294,7 +2289,6 @@ function renderRows() {
   $('#edRows').innerHTML = edRows.map((r, i) => `<div class="ed-row ${bad.has(i) ? 'bad' : ''}" data-i="${i}">
     <input class="ed-in ed-w" data-f="w" maxlength="${WORD_MAX}" value="${esc(r.w)}" placeholder="제시어" aria-label="제시어">
     <input class="ed-in ed-t" data-f="topic" maxlength="${TOPIC_MAX}" list="edTopics" value="${esc(r.topic)}" placeholder="주제" aria-label="주제">
-    <label class="ed-hint" title="켜 두면 15초 남았을 때 초성을 보여 줘요"><input type="checkbox" data-f="hint" ${r.hint ? 'checked' : ''} aria-label="초성 힌트 보이기"><span class="on">초성 켬</span><span class="off">초성 끔</span></label>
     <button type="button" class="ed-del" data-act="ed-del" data-i="${i}" aria-label="이 제시어 지우기" title="이 제시어 지우기">✕</button>
   </div>`).join('') || '<p class="ed-empty">제시어가 없어요. 위 칸에 적고 <b>＋ 추가</b>를 눌러 주세요.</p>';
   renderTopics();
@@ -2403,7 +2397,7 @@ function editorCheck() {
     st.className = 'ed-status bad';
     st.innerHTML = (edKind === 'balance'
       ? `⚠️ 형식이 틀린 줄이 ${res.bad.length}개 있어요. <b>A vs B</b>처럼 가운데에 <b>vs</b>를 넣어 주세요.`
-      : `⚠️ 쓸 수 없는 줄이 ${res.bad.length}개 있어요. 제시어는 <b>${WORD_MAX}자까지</b>(주제는 ${TOPIC_MAX}자까지), 글자나 숫자가 들어가야 해요. 초성 힌트를 끄려면 <b>제시어 / 초성 끔</b>.`) + badList();
+      : `⚠️ 쓸 수 없는 줄이 ${res.bad.length}개 있어요. 제시어는 <b>${WORD_MAX}자까지</b>(주제는 ${TOPIC_MAX}자까지), 글자나 숫자가 들어가야 해요.`) + badList();
   } else if (res.items.length < EDITS[edKind].min) {
     st.className = 'ed-status bad';
     st.textContent = edKind === 'balance' ? '⚠️ 질문이 하나도 없어요. 한 줄에 하나씩 적어 주세요.' : `⚠️ 제시어가 ${EDITS.words.min}개 이상 필요해요.${rowsMode() ? '' : ' 한 줄에 하나씩 적어 주세요.'}`;
@@ -2417,10 +2411,8 @@ function editorCheck() {
     const list = readWords($('#edText').value);
     const nTopic = new Set(list.map((x) => x.topic).filter(Boolean)).size;
     const nNoTopic = list.filter((x) => !x.topic).length;
-    const nOff = list.filter((x) => !x.hint).length;
     st.textContent = `✅ 제시어 ${res.items.length}개 · 주제 ${nTopic}가지`
       + (nNoTopic ? ` · 주제 없는 제시어 ${nNoTopic}개` : '')
-      + ` · 초성 힌트 끔 ${nOff}개`
       + (res.items.length < 20 ? ' · 20개보다 적으면 한 판 더 할 때 같은 제시어가 다시 나올 수 있어요' : '');
   }
   return res;
@@ -2665,6 +2657,8 @@ function init() {
     }
     if (!SETTINGS.find((s) => s.k === 'drawSec').opts.some(([v]) => v === G.settings.drawSec)) G.settings.drawSec = DRAW_SEC_DEFAULT;
     if (G.settings.yearMax == null) G.settings.yearMax = YEAR_MAX_DEFAULT;
+    G.settings.hint = false; // 초성 힌트 없앰: 예전 저장값이 켜져 있어도 끈다
+    if (G.draw && G.draw.turn) G.draw.turn.hintOn = false;
     if (['write', 'board'].includes(G.phase) && (!G.year || (G.phase === 'board' && !G.year.list))) { G.phase = 'menu'; G.stage = null; }
     G.counts = G.counts || {};
     G.balShown = G.balShown || [];
